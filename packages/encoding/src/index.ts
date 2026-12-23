@@ -1,0 +1,156 @@
+import { createHash } from "node:crypto";
+import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+
+export const PUBLIC_KEY_LEN = 1952;
+export const SIGNATURE_LEN = 3309;
+export const DOMAIN = "kleidi-v1";
+
+export type BytesLike = Uint8Array | Buffer;
+
+function sha256(data: BytesLike): Buffer {
+  return createHash("sha256").update(data).digest();
+}
+
+function concat(parts: BytesLike[]): Buffer {
+  return Buffer.concat(parts.map((p) => Buffer.from(p)));
+}
+
+function u32be(n: number): Buffer {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n);
+  return b;
+}
+
+function u64be(n: bigint | number): Buffer {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64BE(BigInt(n));
+  return b;
+}
+
+export function networkIdFromPassphrase(passphrase: string): Buffer {
+  return sha256(Buffer.from(passphrase, "utf8"));
+}
+
+export function addressStrkeyBytes(address: string): Buffer {
+  if (!(address.startsWith("C") || address.startsWith("G"))) {
+    throw new Error(`unsupported address: ${address}`);
+  }
+  return Buffer.from(address, "utf8");
+}
+
+export function keyHash(publicKey: BytesLike): Buffer {
+  if (publicKey.length !== PUBLIC_KEY_LEN) {
+    throw new Error(`ML-DSA-65 public key must be ${PUBLIC_KEY_LEN} bytes`);
+  }
+  return sha256(publicKey);
+}
+
+export function intentXdr(opts: {
+  token: string;
+  from: string;
+  to: string;
+  amount: bigint;
+}): Buffer {
+  const vec = xdr.ScVal.scvVec([
+    Address.fromString(opts.token).toScVal(),
+    nativeToScVal("transfer", { type: "symbol" }),
+    Address.fromString(opts.from).toScVal(),
+    Address.fromString(opts.to).toScVal(),
+    nativeToScVal(opts.amount, { type: "i128" }),
+  ]);
+  return Buffer.from(vec.toXDR());
+}
+
+export function intentHash(opts: {
+  token: string;
+  from: string;
+  to: string;
+  amount: bigint;
+}): Buffer {
+  return sha256(intentXdr(opts));
+}
+
+export function paymentMessage(opts: {
+  networkId: BytesLike;
+  vaultAddress: string;
+  laneId: number;
+  step: bigint | number;
+  signaturePayload: BytesLike;
+  nextKeyHash: BytesLike;
+  intentHash: BytesLike;
+}): Buffer {
+  if (opts.networkId.length !== 32) throw new Error("networkId must be 32 bytes");
+  const vaultBytes = addressStrkeyBytes(opts.vaultAddress);
+  if (opts.signaturePayload.length !== 32) {
+    throw new Error("signaturePayload must be 32 bytes");
+  }
+  if (opts.nextKeyHash.length !== 32) throw new Error("nextKeyHash must be 32 bytes");
+  if (opts.intentHash.length !== 32) throw new Error("intentHash must be 32 bytes");
+
+  return sha256(
+    concat([
+      Buffer.from(DOMAIN, "utf8"),
+      opts.networkId,
+      vaultBytes,
+      u32be(opts.laneId),
+      u64be(opts.step),
+      opts.signaturePayload,
+      opts.nextKeyHash,
+      opts.intentHash,
+    ]),
+  );
+}
+
+export function ownerMessage(opts: {
+  domain: string;
+  networkId: BytesLike;
+  vaultAddress: string;
+  nonce: bigint | number;
+  extra?: BytesLike;
+}): Buffer {
+  const parts: BytesLike[] = [
+    Buffer.from(opts.domain, "utf8"),
+    opts.networkId,
+    addressStrkeyBytes(opts.vaultAddress),
+    u64be(opts.nonce),
+  ];
+  if (opts.extra) parts.push(opts.extra);
+  return sha256(concat(parts));
+}
+
+export function signatureScVal(opts: {
+  publicKey: BytesLike;
+  nextKeyHash: BytesLike;
+  intentHash: BytesLike;
+  laneId: number;
+  sig: BytesLike;
+  signaturePayload: BytesLike;
+}): xdr.ScVal {
+  if (opts.publicKey.length !== PUBLIC_KEY_LEN) {
+    throw new Error(`publicKey must be ${PUBLIC_KEY_LEN} bytes`);
+  }
+  if (opts.sig.length !== SIGNATURE_LEN) {
+    throw new Error(`sig must be ${SIGNATURE_LEN} bytes`);
+  }
+  if (opts.signaturePayload.length !== 32) {
+    throw new Error("signaturePayload must be 32 bytes");
+  }
+  // Soroban contracttype structs encode as ScMap with Symbol keys in sorted order.
+  const entries = [
+    ["intent_hash", nativeToScVal(Buffer.from(opts.intentHash))],
+    ["lane_id", nativeToScVal(opts.laneId, { type: "u32" })],
+    ["next_key_hash", nativeToScVal(Buffer.from(opts.nextKeyHash))],
+    ["public_key", nativeToScVal(Buffer.from(opts.publicKey))],
+    ["sig", nativeToScVal(Buffer.from(opts.sig))],
+    ["signature_payload", nativeToScVal(Buffer.from(opts.signaturePayload))],
+  ] as const;
+  return xdr.ScVal.scvMap(
+    entries.map(
+      ([key, val]) =>
+        new xdr.ScMapEntry({
+          key: nativeToScVal(key, { type: "symbol" }),
+          val,
+        }),
+    ),
+  );
+}

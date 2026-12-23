@@ -1,0 +1,28 @@
+[package]
+name = "kleidi-vault"
+version = "0.1.0"
+edition = "2021"
+publish = false
+rust-version = "1.92.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { version = "30.0.0" }
+
+[dev-dependencies]
+soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
+hex = "0.4.3"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kleidi demo</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        font-family: Georgia, serif;
+        max-width: 760px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.45;
+        background: #f4efe6;
+        color: #1c1915;
+      }
+      h1 { margin-bottom: 0.25rem; }
+      button {
+        margin: 0.25rem 0.25rem 0.25rem 0;
+        padding: 0.55rem 0.8rem;
+        background: #1c1915;
+        color: #f4efe6;
+        border: 0;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.55; cursor: wait; }
+      pre {
+        background: #1c1915;
+        color: #f4efe6;
+        padding: 1rem;
+        overflow: auto;
+        min-height: 12rem;
+        white-space: pre-wrap;
+      }
+      .warn { color: #7a2e2e; }
+    </style>
+  </head>
+  <body>
+    <h1>Kleidi</h1>
+    <p>Give any agent a wallet with limits. Testnet only. Not fully quantum-resistant.</p>
+    <p>
+      <button data-action="status">1. Show wallet</button>
+      <button data-action="pay">2. Agent pays provider</button>
+      <button data-action="steal">3. Steal old key</button>
+      <button data-action="stranger">4. Pay a stranger</button>
+      <button data-action="freeze">5. Conflicting current key</button>
+      <button data-action="recover">6. Guardians recover</button>
+      <button data-action="passport">7. Approved agent gets data</button>
+      <button data-action="unapproved">8. Unapproved agent refused</button>
+    </p>
+    <p class="warn">The agent never sees keys. Policy and recovery stay off the agent tools. The passport is a Groth16 proof; payment still uses ML-DSA. Common ZK on Stellar is not quantum-resistant.</p>
+    <pre id="out">Ready. Follow the buttons in order. Recovery waits about 15 seconds. Passport checks need the passport API on port 8791.</pre>
+    <script>
+      const out = document.getElementById("out");
+      const buttons = [...document.querySelectorAll("button")];
+      for (const button of buttons) {
+        button.onclick = async () => {
+          buttons.forEach((b) => { b.disabled = true; });
+          out.textContent = "Working…";
+          try {
+            const res = await fetch("/api/" + button.dataset.action, { method: "POST" });
+            out.textContent = await res.text();
+          } catch (err) {
+            out.textContent = String(err);
+          } finally {
+            buttons.forEach((b) => { b.disabled = false; });
+          }
+        };
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+.secrets/
+node_modules/
+target/
+**/target/
+.env
+.env.*
+*.wasm
+circuits/build/
+circuits/ptau/
+.secrets/passport/
+.secrets/pool/

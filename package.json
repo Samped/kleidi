@@ -1,0 +1,48 @@
+{
+  "name": "kleidi",
+  "private": true,
+  "type": "module",
+  "description": "Kleidi agent wallet infrastructure for Stellar testnet",
+  "scripts": {
+    "step1:keygen": "node scripts/step1-keygen.mjs",
+    "step1:pay": "node scripts/step1-pay.mjs",
+    "test:encoding": "tsx packages/encoding/test-vectors.mjs",
+    "test:signer": "tsx packages/signer/test.mjs",
+    "test:vault": "cargo test --manifest-path contracts/vault/Cargo.toml",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run test:encoding && npm run test:signer && npm run test:vault && npm run test:passport",
+    "signer": "tsx scripts/start-signer.mjs",
+    "deploy:vault": "tsx scripts/deploy-vault.mjs",
+    "redeploy:vault": "tsx scripts/redeploy-vault.mjs",
+    "deploy:pool": "tsx scripts/deploy-pool.mjs",
+    "test:pool": "tsx packages/pool/test.mjs && cargo test --manifest-path contracts/pool/Cargo.toml",
+    "test:pool-live": "tsx scripts/test-pool-live.mjs",
+    "demo": "tsx demo/server.mjs",
+    "paid-api": "tsx examples/paid-api/server.mjs",
+    "agent": "tsx examples/agent/run.mjs",
+    "agent:mcp": "tsx examples/agent/mcp-run.mjs",
+    "mcp": "tsx packages/mcp/src/index.ts",
+    "cli": "tsx packages/cli/src/index.ts",
+    "test:mcp": "tsx scripts/test-mcp.mjs",
+    "test:crash": "tsx scripts/test-signer-crash.mjs",
+    "test:lanes": "tsx scripts/test-two-lanes.mjs",
+    "setup:passport": "tsx scripts/setup-ceremony.mjs",
+    "setup:pool": "tsx scripts/setup-ceremony.mjs && tsx scripts/write-pool-vk.mjs",
+    "test:passport": "tsx packages/passport/test.mjs",
+    "passport-api": "tsx examples/passport-api/server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@noble/post-quantum": "0.8.1",
+    "@stellar/stellar-sdk": "17.5.0",
+    "circomlib": "2.0.5",
+    "circomlibjs": "0.1.7",
+    "snarkjs": "0.8.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.3",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}
