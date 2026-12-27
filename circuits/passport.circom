@@ -19,7 +19,8 @@ template Passport(levels) {
     signal input request;
     signal input now;
 
-    signal output commitment;
+    // The commitment stays private. Publishing it would link every use of a passport.
+    signal commitment;
     signal output nullifier;
 
     component commitHasher = Poseidon(3);
@@ -54,4 +55,4 @@ template Passport(levels) {
     root === hashes[levels];
 }
 
-component main {public [root, policy, provider, request, now]} = Passport(8);
+component main {public [root, policy, provider, request, now, expiry]} = Passport(8);
