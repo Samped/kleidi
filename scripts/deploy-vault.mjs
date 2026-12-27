@@ -20,7 +20,7 @@ function run(cmd, args) {
   return execFileSync(cmd, finalArgs, {
     encoding: "utf8",
     cwd: root,
-    env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
+    env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
   }).trim();
 }
 
