@@ -18,11 +18,13 @@
   },
   "files": [
     "dist",
-    "wasm"
+    "wasm",
+    "ui"
   ],
   "dependencies": {
     "@kleidi/encoding": "0.1.0",
     "@kleidi/sdk": "0.1.0",
+    "@kleidi/seller": "0.1.0",
     "@kleidi/shared": "0.1.0",
     "@kleidi/signer": "0.1.0",
     "@noble/post-quantum": "0.8.1",
