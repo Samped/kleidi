@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -30,8 +30,10 @@ function lastLine(text) {
 }
 
 const wallet = JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
-const deployer = Keypair.fromSecret(readFileSync(join(secrets, "deployer.secret"), "utf8").trim());
-ensureIdentity(root, "kleidi-deployer", join(secrets, "deployer.secret"));
+// Wallets made by `kleidi init` have no separate deployer, so the fee account deploys.
+const deployerFile = [join(secrets, "deployer.secret"), join(secrets, "fee-payer.secret")].find(existsSync);
+const deployer = Keypair.fromSecret(readFileSync(deployerFile, "utf8").trim());
+ensureIdentity(root, "kleidi-deployer", deployerFile);
 const issuer = Keypair.fromSecret(readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim());
 const rootHex = BigInt(await publicRoot()).toString(16).padStart(64, "0");
 
