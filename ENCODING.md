@@ -35,6 +35,21 @@ intent_hash = sha256(XDR(ScVec[
 
 `from_address` must be the vault.
 
+## Deposit intent hash
+
+A vault pool deposit is two auth contexts: `pool.deposit(vault, commitment)` and `token.transfer(vault, pool, denomination)`. The signed intent is:
+
+```
+deposit_intent_hash = sha256(
+  "kleidi-deposit"
+  || pool_address          // UTF-8 bytes of the C... strkey
+  || vault_address         // UTF-8 bytes of the C... strkey
+  || commitment            // 32 bytes
+)
+```
+
+A lone `token.transfer` to the configured pool is rejected so funds cannot land in the pool without a commitment.
+
 ## Signature ScVal
 
 `__check_auth` expects a Soroban contracttype map with keys in sorted order:
@@ -57,6 +72,7 @@ sha256(domain || network_id || vault_address_utf8 || nonce_u64be [|| extra])
 | Action | Domain | Extra |
 | --- | --- | --- |
 | Owner freeze | `kleidi-freeze` | none |
+| Owner unfreeze | `kleidi-unfreeze` | none |
 | Set policy | `kleidi-policy` | sha256(policy XDR) |
 | Propose recovery | `kleidi-recover` | sha256(XDR of the new key-hash vector) |
 | Cancel recovery | `kleidi-cancel` | none |
