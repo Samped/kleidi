@@ -7,9 +7,12 @@ Give an agent its own wallet on Stellar testnet in about five minutes. You need 
 ```bash
 mkdir my-agent && cd my-agent
 npm init -y && npm pkg set type=module
+npm pkg set overrides.axios=1.23.0
 npm install kleidi @kleidi/sdk
 npx kleidi init
 ```
+
+The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for and `npm audit` warns about. Run it before you install.
 
 `init` creates the keys, deploys a vault, adds test XLM, and starts the signer. If it stops halfway, run it again in the same folder and it carries on.
 

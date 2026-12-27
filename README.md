@@ -112,10 +112,13 @@ You need Node.js 22 or newer. Setup deploys a prebuilt contract, so you do not n
 ```bash
 mkdir my-agent && cd my-agent
 npm init -y && npm pkg set type=module
+npm pkg set overrides.axios=1.23.0
 npm install kleidi @kleidi/sdk
 npx kleidi init   # creates keys, deploys a vault, adds test funds, starts the signer
 npx kleidi ui     # opens the dashboard
 ```
+
+The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for and `npm audit` warns about. Run it before you install.
 
 Keys are saved in `.secrets`. Add that folder to `.gitignore` before you commit anything.
 
