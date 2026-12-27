@@ -9,3 +9,4 @@ export function setPolicy(opts: {
   dailyLimit: bigint;
   recipients: string[];
 }): Promise<unknown>;
+export function proposeRecovery(): Promise<unknown>;
