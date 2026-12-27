@@ -22,4 +22,5 @@ jobs:
       - run: npm run test:sdk
       - run: npm run test:seller
       - run: npm run test:docs
+      - run: npm run test:ui
       - run: npm run test:contracts
