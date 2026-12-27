@@ -4,7 +4,8 @@ mod encoding;
 mod test;
 
 use encoding::{
-    intent_hash, key_hash, owner_message, payment_message, PUBLIC_KEY_LEN, SIGNATURE_LEN,
+    deposit_intent_hash, intent_hash, key_hash, owner_message, payment_message, PUBLIC_KEY_LEN,
+    SIGNATURE_LEN,
 };
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
@@ -16,6 +17,7 @@ use soroban_sdk::{
 };
 
 const TRANSFER_FN: Symbol = symbol_short!("transfer");
+const DEPOSIT_FN: Symbol = symbol_short!("deposit");
 const BUCKETS: u32 = 25;
 const TTL_THRESHOLD: u32 = 17_280;
 const TTL_EXTEND: u32 = 120_960;
@@ -45,6 +47,7 @@ pub enum Error {
     BadGuardians = 15,
     LaneBudgetExceeded = 16,
     AlreadyInitialized = 17,
+    RecoveryPending = 18,
 }
 
 #[contracttype]
@@ -80,6 +83,7 @@ pub struct LaneState {
     pub step: u64,
     pub budget: i128,
     pub spent: i128,
+    pub spent_day: u64,
 }
 
 #[contracttype]
@@ -95,6 +99,8 @@ pub struct Recovery {
     pub new_key_hashes: Vec<BytesN<32>>,
     pub ready_time: u64,
     pub nonce: u64,
+    pub frozen_before: bool,
+    pub frozen_during: bool,
 }
 
 #[contracttype]
@@ -128,6 +134,8 @@ pub enum DataKey {
     Lane(u32),
     OldKey(u32, u64),
     LaneCount,
+    Pool,
+    PoolDenomination,
 }
 
 fn bump(env: &Env) {
@@ -200,6 +208,30 @@ fn get_lane(env: &Env, lane_id: u32) -> Result<LaneState, Error> {
 
 fn put_lane(env: &Env, lane_id: u32, lane: &LaneState) {
     env.storage().instance().set(&DataKey::Lane(lane_id), lane);
+}
+
+fn remember_freeze(env: &Env) {
+    env.storage().instance().set(&DataKey::Frozen, &true);
+    if let Some(mut recovery) = env.storage().instance().get::<_, Recovery>(&DataKey::Recovery) {
+        recovery.frozen_before = true;
+        recovery.frozen_during = true;
+        env.storage().instance().set(&DataKey::Recovery, &recovery);
+    }
+}
+
+fn finish_cancel(env: &Env, nonce: u64) {
+    let recovery: Recovery = env
+        .storage()
+        .instance()
+        .get(&DataKey::Recovery)
+        .unwrap();
+    env.storage().instance().remove(&DataKey::Recovery);
+    env.storage()
+        .instance()
+        .set(&DataKey::RecoveryNonce, &(nonce + 1));
+    env.storage()
+        .instance()
+        .set(&DataKey::Frozen, &recovery.frozen_before);
 }
 
 fn current_hour(env: &Env) -> u64 {
@@ -334,22 +366,19 @@ fn known_key(env: &Env, lane_id: u32, hash: &BytesN<32>) -> bool {
     false
 }
 
-fn parse_transfer(
+fn contract_context(context: &Context) -> Result<soroban_sdk::auth::ContractContext, Error> {
+    match context {
+        Context::Contract(c) => Ok(c.clone()),
+        _ => Err(Error::BadContext),
+    }
+}
+
+fn parse_transfer_args(
     env: &Env,
-    contexts: &Vec<Context>,
-) -> Result<(Address, Address, i128), Error> {
-    if contexts.len() != 1 {
-        return Err(Error::BadContext);
-    }
-    let context = match contexts.get(0).unwrap() {
-        Context::Contract(c) => c,
-        _ => return Err(Error::BadContext),
-    };
+    context: &soroban_sdk::auth::ContractContext,
+) -> Result<(Address, i128), Error> {
     let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
-    if context.contract != token || context.fn_name != TRANSFER_FN {
-        return Err(Error::BadContext);
-    }
-    if context.args.len() != 3 {
+    if context.contract != token || context.fn_name != TRANSFER_FN || context.args.len() != 3 {
         return Err(Error::BadContext);
     }
     let from = Address::try_from_val(env, &context.args.get(0).unwrap()).unwrap();
@@ -358,7 +387,63 @@ fn parse_transfer(
     if from != env.current_contract_address() {
         return Err(Error::BadContext);
     }
-    Ok((token, to, amount))
+    Ok((to, amount))
+}
+
+fn parse_spend(
+    env: &Env,
+    contexts: &Vec<Context>,
+) -> Result<(Address, Address, i128, BytesN<32>), Error> {
+    let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
+    let vault = env.current_contract_address();
+    if contexts.len() == 1 {
+        let context = contract_context(&contexts.get(0).unwrap())?;
+        let (to, amount) = parse_transfer_args(env, &context)?;
+        if let Some(pool) = env.storage().instance().get::<_, Address>(&DataKey::Pool) {
+            if to == pool {
+                return Err(Error::BadContext);
+            }
+        }
+        let intent = intent_hash(env, &token, &vault, &to, amount);
+        return Ok((token, to, amount, intent));
+    }
+    if contexts.len() != 2 {
+        return Err(Error::BadContext);
+    }
+    let pool: Address = env
+        .storage()
+        .instance()
+        .get(&DataKey::Pool)
+        .ok_or(Error::BadContext)?;
+    let denomination: i128 = env
+        .storage()
+        .instance()
+        .get(&DataKey::PoolDenomination)
+        .ok_or(Error::BadContext)?;
+    let first = contract_context(&contexts.get(0).unwrap())?;
+    let second = contract_context(&contexts.get(1).unwrap())?;
+    let (deposit, transfer) = if first.fn_name == DEPOSIT_FN {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    if deposit.contract != pool || deposit.fn_name != DEPOSIT_FN || deposit.args.len() != 2 {
+        return Err(Error::BadContext);
+    }
+    let from = Address::try_from_val(env, &deposit.args.get(0).unwrap()).unwrap();
+    let commitment = match BytesN::<32>::try_from_val(env, &deposit.args.get(1).unwrap()) {
+        Ok(value) => value,
+        Err(_) => return Err(Error::BadContext),
+    };
+    if from != vault {
+        return Err(Error::BadContext);
+    }
+    let (to, amount) = parse_transfer_args(env, &transfer)?;
+    if to != pool || amount != denomination {
+        return Err(Error::BadContext);
+    }
+    let intent = deposit_intent_hash(env, &pool, &vault, &commitment);
+    Ok((token, to, amount, intent))
 }
 
 #[contractimpl]
@@ -413,6 +498,7 @@ impl Vault {
                 step: 0,
                 budget: daily_limit,
                 spent: 0,
+                spent_day: env.ledger().timestamp() / 86_400,
             },
         );
         env.storage()
@@ -458,6 +544,7 @@ impl Vault {
                 step: 0,
                 budget,
                 spent: 0,
+                spent_day: env.ledger().timestamp() / 86_400,
             },
         );
         let count: u32 = env.storage().instance().get(&DataKey::LaneCount).unwrap();
@@ -525,7 +612,7 @@ impl Vault {
         let nonce: u64 = env.storage().instance().get(&DataKey::OwnerNonce).unwrap();
         let message = owner_message(&env, &env.current_contract_address(), b"kleidi-freeze", nonce, None);
         verify_mldsa(&env, &public_key, &message, &sig);
-        env.storage().instance().set(&DataKey::Frozen, &true);
+        remember_freeze(&env);
         env.storage()
             .instance()
             .set(&DataKey::OwnerNonce, &(nonce + 1));
@@ -541,7 +628,7 @@ impl Vault {
             .unwrap();
         let message = owner_message(&env, &env.current_contract_address(), b"kleidi-gfreeze", nonce, None);
         verify_guardian_set(&env, &message, &sigs)?;
-        env.storage().instance().set(&DataKey::Frozen, &true);
+        remember_freeze(&env);
         env.storage()
             .instance()
             .set(&DataKey::RecoveryNonce, &(nonce + 1));
@@ -605,7 +692,7 @@ impl Vault {
             return Ok(false);
         }
         if step == lane.step {
-            env.storage().instance().set(&DataKey::Frozen, &true);
+            remember_freeze(&env);
             return Ok(true);
         }
         Ok(false)
@@ -631,6 +718,9 @@ impl Vault {
     ) -> Result<(), Error> {
         bump(&env);
         bump_old_keys(&env);
+        if env.storage().instance().has(&DataKey::Recovery) {
+            return Err(Error::RecoveryPending);
+        }
         if new_key_hashes.len() != existing_lane_ids(&env).len() {
             return Err(Error::BadLane);
         }
@@ -653,10 +743,17 @@ impl Vault {
             .instance()
             .get(&DataKey::RecoveryDelay)
             .unwrap();
+        let frozen_before: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::Frozen)
+            .unwrap_or(false);
         let recovery = Recovery {
             new_key_hashes,
             ready_time: env.ledger().timestamp() + delay,
             nonce,
+            frozen_before,
+            frozen_during: false,
         };
         env.storage()
             .instance()
@@ -686,7 +783,37 @@ impl Vault {
             .instance()
             .set(&DataKey::RecoveryNonce, &(nonce + 1));
         env.storage().instance().remove(&DataKey::Recovery);
+        env.storage()
+            .instance()
+            .set(&DataKey::Frozen, &recovery.frozen_during);
+        Ok(())
+    }
+
+    pub fn unfreeze(
+        env: Env,
+        public_key: Bytes,
+        sig: Bytes,
+    ) -> Result<(), Error> {
+        bump(&env);
+        require_pk(&public_key)?;
+        require_sig_bytes(&sig)?;
+        let owner: BytesN<32> = env.storage().instance().get(&DataKey::Owner).unwrap();
+        if key_hash(&env, &public_key) != owner {
+            return Err(Error::BadKey);
+        }
+        let nonce: u64 = env.storage().instance().get(&DataKey::OwnerNonce).unwrap();
+        let message = owner_message(
+            &env,
+            &env.current_contract_address(),
+            b"kleidi-unfreeze",
+            nonce,
+            None,
+        );
+        verify_mldsa(&env, &public_key, &message, &sig);
         env.storage().instance().set(&DataKey::Frozen, &false);
+        env.storage()
+            .instance()
+            .set(&DataKey::OwnerNonce, &(nonce + 1));
         Ok(())
     }
 
@@ -712,10 +839,7 @@ impl Vault {
             .unwrap();
         let message = owner_message(&env, &env.current_contract_address(), b"kleidi-cancel", nonce, None);
         verify_mldsa(&env, &owner_public_key, &message, &owner_sig);
-        env.storage().instance().remove(&DataKey::Recovery);
-        env.storage()
-            .instance()
-            .set(&DataKey::RecoveryNonce, &(nonce + 1));
+        finish_cancel(&env, nonce);
         Ok(())
     }
 
@@ -731,10 +855,7 @@ impl Vault {
             .unwrap();
         let message = owner_message(&env, &env.current_contract_address(), b"kleidi-cancel", nonce, None);
         verify_guardian_set(&env, &message, &sigs)?;
-        env.storage().instance().remove(&DataKey::Recovery);
-        env.storage()
-            .instance()
-            .set(&DataKey::RecoveryNonce, &(nonce + 1));
+        finish_cancel(&env, nonce);
         Ok(())
     }
 
@@ -765,6 +886,49 @@ impl Vault {
     pub fn rolling_spend_view(env: Env) -> i128 {
         rolling_spend(&env)
     }
+
+    pub fn set_pool(
+        env: Env,
+        pool: Address,
+        denomination: i128,
+        owner_public_key: Bytes,
+        owner_sig: Bytes,
+    ) -> Result<(), Error> {
+        bump(&env);
+        require_pk(&owner_public_key)?;
+        require_sig_bytes(&owner_sig)?;
+        if denomination <= 0 {
+            return Err(Error::LimitExceeded);
+        }
+        let owner: BytesN<32> = env.storage().instance().get(&DataKey::Owner).unwrap();
+        if key_hash(&env, &owner_public_key) != owner {
+            return Err(Error::BadKey);
+        }
+        let nonce: u64 = env.storage().instance().get(&DataKey::OwnerNonce).unwrap();
+        let mut extra = Bytes::new(&env);
+        extra.append(&pool.clone().to_string().to_bytes());
+        extra.extend_from_array(&denomination.to_be_bytes());
+        let message = owner_message(
+            &env,
+            &env.current_contract_address(),
+            b"kleidi-pool",
+            nonce,
+            Some(&extra),
+        );
+        verify_mldsa(&env, &owner_public_key, &message, &owner_sig);
+        env.storage().instance().set(&DataKey::Pool, &pool);
+        env.storage()
+            .instance()
+            .set(&DataKey::PoolDenomination, &denomination);
+        env.storage()
+            .instance()
+            .set(&DataKey::OwnerNonce, &(nonce + 1));
+        Ok(())
+    }
+
+    pub fn pool(env: Env) -> Option<Address> {
+        env.storage().instance().get(&DataKey::Pool)
+    }
 }
 
 fn key_hash_of(env: &Env, public_key: &Bytes) -> BytesN<32> {
@@ -793,8 +957,13 @@ impl CustomAccountInterface for Vault {
         if key_hash(&env, &signature.public_key) != lane.key_hash {
             return Err(Error::BadKey);
         }
+        let day = env.ledger().timestamp() / 86_400;
+        if lane.spent_day != day {
+            lane.spent = 0;
+            lane.spent_day = day;
+        }
 
-        let (token, to, amount) = parse_transfer(&env, &auth_contexts)?;
+        let (_token, to, amount, computed) = parse_spend(&env, &auth_contexts)?;
         if !recipient_allowed(&env, &to) {
             return Err(Error::RecipientNotAllowed);
         }
@@ -810,13 +979,6 @@ impl CustomAccountInterface for Vault {
             return Err(Error::LaneBudgetExceeded);
         }
 
-        let computed = intent_hash(
-            &env,
-            &token,
-            &env.current_contract_address(),
-            &to,
-            amount,
-        );
         if computed != signature.intent_hash {
             return Err(Error::BadIntent);
         }
