@@ -169,4 +169,5 @@ console.log(
     2,
   ),
 );
-if (!replayRejected || !otherRecipientRejected) process.exit(1);
+// snarkjs keeps worker threads open, so exit explicitly.
+process.exit(replayRejected && otherRecipientRejected ? 0 : 1);
