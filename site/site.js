@@ -22,79 +22,21 @@ async function copy(text) {
   timer = setTimeout(() => $("toast").classList.remove("show"), 1600);
 }
 
-// ---------- the rules, to play with ----------
-// The checks the contract makes, simplified. Amounts are in tenths of a USDC.
+// ---------- keys ----------
 
 const fingerprint = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
-const ONE = 50;
-const DAY = 100;
-const money = (tenths) => (tenths / 10).toString();
-let state;
-const key = keySvg("", "A one-time key. It changes shape after every payment");
+const key = keySvg("", "A one-time key that changes shape");
 $("key").append(key);
-
-const moves = [
-  { label: "Buy a forecast, 0.1", to: "weather-api", amount: 1 },
-  { label: "Steal the last key", to: "weather-api", amount: 1, stolen: true },
-  { label: "Order images, 4", to: "image-studio", amount: 40 },
-  { label: "Pay a stranger, 1", to: "stranger", amount: 10 },
-  { label: "Spend 50 at once", to: "image-studio", amount: 500 },
-];
-
-function draw() {
-  $("spent").textContent = `${money(state.spent)} of ${money(DAY)} USDC used`;
-  $("keyno").textContent = `Key ${state.key} is next`;
-  $("reset").hidden = state.spent === 0;
-}
-
-function reset() {
-  state = { spent: 0, key: 1 };
-  key.cut(fingerprint());
-  for (const gate of $("gates").children) gate.className = "";
-  $("verdict").textContent = "Buy something first, then steal the key it used. Nothing real is spent here.";
-  draw();
-}
-
-function judge(move) {
-  if (move.stolen) return [0, state.key === 1 ? "Stopped. No key has been used yet, and a made-up one won’t work." : `Stopped. You have key ${state.key - 1}, but it already signed a payment and never works again.`];
-  if (!["weather-api", "image-studio"].includes(move.to)) return [1, `Stopped. ${move.to} is not on the approved list, so no money moved.`];
-  if (move.amount > ONE) return [2, `Stopped. ${money(move.amount)} USDC is over the limit for one payment.`];
-  if (state.spent + move.amount > DAY) return [3, `Stopped. That would go over ${money(DAY)} USDC in 24 hours.`];
-  return [4, `Paid ${money(move.amount)} USDC to ${move.to}. Key ${state.key} is used up and a new one is ready.`];
-}
-
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-async function play(move) {
-  const gates = [...$("gates").children];
-  const pause = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 260;
-  for (const button of $("moves").children) button.disabled = true;
-  $("reset").disabled = true;
-  for (const gate of gates) gate.className = "";
-  $("verdict").textContent = "Checking";
-  const [stop, text] = judge(move);
-  for (let i = 0; i < Math.min(stop + 1, 4); i++) {
-    await wait(pause);
-    gates[i].className = i === stop ? "stop" : "pass";
-  }
-  if (stop === 4) {
-    state.spent += move.amount;
-    state.key += 1;
+key.cut(fingerprint());
+// Change the key a few times, then rest.
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let turns = 0;
+  const turning = setInterval(() => {
+    if (document.hidden) return;
     key.cut(fingerprint());
-  }
-  draw();
-  $("verdict").textContent = text;
-  for (const button of $("moves").children) button.disabled = false;
-  $("reset").disabled = false;
+    if (++turns === 8) clearInterval(turning);
+  }, 2800);
 }
-
-for (const move of moves) {
-  const button = el("button", move.label);
-  button.type = "button";
-  button.addEventListener("click", () => play(move));
-  $("moves").append(button);
-}
-$("reset").addEventListener("click", reset);
-reset();
 
 for (const [id, print] of [["k-used", "9c2f70d1b84e3a65"], ["k-now", "4be7a1903cf582d6"], ["k-next", "d15830e6fa94c27b"]]) {
   $(id).append(keySvg(print.repeat(4)));
