@@ -15,6 +15,9 @@
       "node"
     ],
     "paths": {
+      "@kleidi/signer/run": [
+        "./packages/signer/src/run.ts"
+      ],
       "@kleidi/*": [
         "./packages/*/src/index.ts"
       ]
