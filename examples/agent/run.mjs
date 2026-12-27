@@ -38,4 +38,5 @@ const result = await wallet.pay({
   amount: 1000000n,
   requestId: `agent-${Date.now()}`,
 });
-console.log(JSON.stringify({ paid: true, ...result, status: await wallet.status() }));
+const output = { paid: true, ...result, status: await wallet.status() };
+console.log(JSON.stringify(output, (_, value) => (typeof value === "bigint" ? value.toString() : value)));
