@@ -172,6 +172,7 @@ if (process.argv[2] === "signer") {
     (err) => {
       console.error(err.code ? `${err.code}: ${err.message}` : (err.message ?? err));
       if (err.hint) console.error(err.hint);
+      if (err.requestId) console.error(`requestId: ${err.requestId}`);
       process.exit(1);
     },
   );
