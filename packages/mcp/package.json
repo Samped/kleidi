@@ -21,7 +21,6 @@
   ],
   "dependencies": {
     "@kleidi/sdk": "0.1.0",
-    "@kleidi/shared": "0.1.0",
     "@modelcontextprotocol/server": "2.6.0",
     "zod": "4.6.7"
   }
