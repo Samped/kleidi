@@ -73,4 +73,4 @@ If keys come from a secret manager instead of `.secrets`, use `Kleidi.create({ v
 
 ## Private pool and passport
 
-These are not part of `init`. They need this repository, Rust, and the Stellar CLI, and run on testnet only. See the [README](../README.md).
+These are not part of `init`. See [their guide](pool-and-passport.md).
