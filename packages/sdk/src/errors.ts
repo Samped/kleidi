@@ -6,13 +6,37 @@ export type KleidiErrorCode =
   | "DAILY_LIMIT_EXCEEDED"
   | "BAD_KEY"
   | "BAD_LANE"
+  | "ALREADY_PAID"
+  | "INSUFFICIENT_BALANCE"
+  | "NOT_SET_UP"
+  | "SIGNER_OFFLINE"
+  | "PRICE_TOO_HIGH"
+  | "PAYMENT_NOT_ACCEPTED"
   | "UNKNOWN";
+
+/** What to do about each error. */
+const HINTS: Partial<Record<KleidiErrorCode, string>> = {
+  LIMIT_EXCEEDED: "Pay less, or ask the owner to raise the limit with `kleidi set-policy`.",
+  DAILY_LIMIT_EXCEEDED: "Wait for earlier payments to leave the 24 hour window, or raise the limit.",
+  RECIPIENT_NOT_ALLOWED: "Ask the owner to add the recipient with `kleidi set-policy`.",
+  FROZEN: "The owner can run `kleidi unfreeze` once it is safe.",
+  PENDING: "Do not pay again with a new requestId. Run `kleidi recover-pending`, then retry.",
+  BAD_KEY: "The signer does not match the vault. Check that it uses the same .secrets folder.",
+  ALREADY_PAID: "Read the result with receipt(requestId). Use a new requestId for a new payment.",
+  INSUFFICIENT_BALANCE: "Send more funds to the vault address.",
+  NOT_SET_UP: "Run `npx kleidi init` in this folder, or set KLEIDI_HOME.",
+  SIGNER_OFFLINE: "Start it with `npx kleidi start`.",
+  PRICE_TOO_HIGH: "Nothing was paid. Raise maxPrice if the price is acceptable.",
+};
 
 export class KleidiError extends Error {
   code: KleidiErrorCode;
+  hint?: string;
   constructor(code: KleidiErrorCode, message: string) {
     super(message);
+    this.name = "KleidiError";
     this.code = code;
+    this.hint = HINTS[code];
   }
 }
 
