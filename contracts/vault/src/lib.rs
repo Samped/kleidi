@@ -19,6 +19,8 @@ use soroban_sdk::{
 const TRANSFER_FN: Symbol = symbol_short!("transfer");
 const DEPOSIT_FN: Symbol = symbol_short!("deposit");
 const BUCKETS: u32 = 25;
+const BUCKET_LEN: usize = 20;
+const BUCKET_BYTES: usize = BUCKETS as usize * BUCKET_LEN;
 const TTL_THRESHOLD: u32 = 17_280;
 const TTL_EXTEND: u32 = 120_960;
 const MAX_LANES: u32 = 8;
@@ -88,13 +90,6 @@ pub struct LaneState {
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HourBucket {
-    pub hour: u64,
-    pub amount: i128,
-}
-
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Recovery {
     pub new_key_hashes: Vec<BytesN<32>>,
     pub ready_time: u64,
@@ -132,7 +127,6 @@ pub enum DataKey {
     RecoveryNonce,
     RecoveryDelay,
     Lane(u32),
-    OldKey(u32, BytesN<32>),
     LaneCount,
     Pool,
     PoolDenomination,
@@ -144,25 +138,25 @@ fn bump(env: &Env) {
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
 }
 
-fn bump_persistent(env: &Env, key: &DataKey) {
-    env.storage()
-        .persistent()
-        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND);
+/// Record a used key by its hash, so checking a key costs one read no matter how many
+/// payments the lane has made. Rent for this entry is the largest part of a payment's fee,
+/// so the key is the bare hash and the value packs the lane (top byte) with the step.
+fn retire_key(env: &Env, lane_id: u32, lane: &LaneState) {
+    let value = ((lane_id as u64) << 56) | lane.step;
+    let store = env.storage().persistent();
+    store.set(&lane.key_hash, &value);
+    store.extend_ttl(&lane.key_hash, TTL_THRESHOLD, TTL_EXTEND);
 }
 
-/// Record a used key by its hash, so checking a key costs one read no matter how many
-/// payments the lane has made.
-fn retire_key(env: &Env, lane_id: u32, lane: &LaneState) {
-    let key = DataKey::OldKey(lane_id, lane.key_hash.clone());
-    env.storage().persistent().set(&key, &lane.step);
-    bump_persistent(env, &key);
+/// The lane and step an old key was used at, if it was ever used.
+fn old_key(env: &Env, hash: &BytesN<32>) -> Option<(u32, u64)> {
+    let value: u64 = env.storage().persistent().get(hash)?;
+    Some(((value >> 56) as u32, value & 0x00ff_ffff_ffff_ffff))
 }
 
 /// The step an old key was used at, if this lane ever used it.
 fn old_key_step(env: &Env, lane_id: u32, hash: &BytesN<32>) -> Option<u64> {
-    env.storage()
-        .persistent()
-        .get(&DataKey::OldKey(lane_id, hash.clone()))
+    old_key(env, hash).and_then(|(lane, step)| (lane == lane_id).then_some(step))
 }
 
 fn existing_lane_ids(env: &Env) -> Vec<u32> {
@@ -188,7 +182,7 @@ fn install_recovery_keys(env: &Env, hashes: &Vec<BytesN<32>>) -> Result<(), Erro
     for (idx, lane_id) in lane_ids.iter().enumerate() {
         let new_hash = hashes.get(idx as u32).ok_or(Error::BadLane)?;
         let mut lane = get_lane(env, lane_id)?;
-        if known_key(env, lane_id, &lane, &new_hash) {
+        if known_key(env, &lane, &new_hash) {
             return Err(Error::BadNextKey);
         }
         retire_key(env, lane_id, &lane);
@@ -238,42 +232,50 @@ fn current_hour(env: &Env) -> u64 {
     env.ledger().timestamp() / 3600
 }
 
-fn load_buckets(env: &Env) -> Vec<HourBucket> {
+/// Hourly spending, packed as 20 bytes per bucket: the hour (u32) and the amount (i128).
+/// Every payment rewrites this, and the network charges by the byte.
+fn load_buckets(env: &Env) -> [u8; BUCKET_BYTES] {
     env.storage()
         .instance()
-        .get(&DataKey::Buckets)
-        .unwrap_or_else(|| {
-            let mut buckets = Vec::new(env);
-            for _ in 0..BUCKETS {
-                buckets.push_back(HourBucket { hour: 0, amount: 0 });
-            }
-            buckets
-        })
+        .get::<_, BytesN<BUCKET_BYTES>>(&DataKey::Buckets)
+        .map(|packed| packed.to_array())
+        .unwrap_or([0; BUCKET_BYTES])
+}
+
+fn read_bucket(packed: &[u8; BUCKET_BYTES], idx: usize) -> (u64, i128) {
+    let at = idx * BUCKET_LEN;
+    let mut hour = [0u8; 4];
+    let mut amount = [0u8; 16];
+    hour.copy_from_slice(&packed[at..at + 4]);
+    amount.copy_from_slice(&packed[at + 4..at + BUCKET_LEN]);
+    (u32::from_be_bytes(hour) as u64, i128::from_be_bytes(amount))
 }
 
 fn rolling_spend(env: &Env) -> i128 {
-    let hour = current_hour(env);
-    let buckets = load_buckets(env);
+    let now = current_hour(env);
+    let packed = load_buckets(env);
     let mut sum = 0i128;
-    for bucket in buckets.iter() {
-        if bucket.hour + 24 >= hour && bucket.hour <= hour {
-            sum += bucket.amount;
+    for idx in 0..BUCKETS as usize {
+        let (hour, amount) = read_bucket(&packed, idx);
+        if hour + 24 >= now && hour <= now {
+            sum += amount;
         }
     }
     sum
 }
 
 fn add_spend(env: &Env, amount: i128) {
-    let hour = current_hour(env);
-    let idx = (hour % BUCKETS as u64) as u32;
-    let mut buckets = load_buckets(env);
-    let mut bucket = buckets.get(idx).unwrap();
-    if bucket.hour != hour {
-        bucket = HourBucket { hour, amount: 0 };
-    }
-    bucket.amount += amount;
-    buckets.set(idx, bucket);
-    env.storage().instance().set(&DataKey::Buckets, &buckets);
+    let now = current_hour(env);
+    let idx = (now % BUCKETS as u64) as usize;
+    let mut packed = load_buckets(env);
+    let (hour, spent) = read_bucket(&packed, idx);
+    let total = if hour == now { spent + amount } else { amount };
+    let at = idx * BUCKET_LEN;
+    packed[at..at + 4].copy_from_slice(&(now as u32).to_be_bytes());
+    packed[at + 4..at + BUCKET_LEN].copy_from_slice(&total.to_be_bytes());
+    env.storage()
+        .instance()
+        .set(&DataKey::Buckets, &BytesN::from_array(env, &packed));
 }
 
 fn recipient_allowed(env: &Env, to: &Address) -> bool {
@@ -350,8 +352,8 @@ fn verify_guardian_set(
     Ok(())
 }
 
-fn known_key(env: &Env, lane_id: u32, lane: &LaneState, hash: &BytesN<32>) -> bool {
-    lane.key_hash == *hash || old_key_step(env, lane_id, hash).is_some()
+fn known_key(env: &Env, lane: &LaneState, hash: &BytesN<32>) -> bool {
+    lane.key_hash == *hash || old_key(env, hash).is_some()
 }
 
 fn contract_context(context: &Context) -> Result<soroban_sdk::auth::ContractContext, Error> {
@@ -984,7 +986,7 @@ impl CustomAccountInterface for Vault {
         );
         verify_mldsa(&env, &signature.public_key, &message, &signature.sig);
 
-        if known_key(&env, signature.lane_id, &lane, &signature.next_key_hash) {
+        if known_key(&env, &lane, &signature.next_key_hash) {
             return Err(Error::BadNextKey);
         }
 
