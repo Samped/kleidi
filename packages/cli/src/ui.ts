@@ -22,7 +22,7 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 /** Fixed list, so a request can never name another file. */
-const PAGES = ["index.html", "app.css", "app.js", "icon.svg", "fonts/instrument-sans.woff2", "fonts/jetbrains-mono.woff2"];
+const PAGES = ["index.html", "app.css", "app.js", "key.js", "icon.svg", "fonts/instrument-sans.woff2", "fonts/jetbrains-mono.woff2"];
 const MAX_BODY = 64 * 1024;
 const MAX_REPLY = 100_000;
 const CHAIN_CACHE_MS = 5000;
