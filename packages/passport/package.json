@@ -1,0 +1,25 @@
+{
+  "name": "@kleidi/passport",
+  "version": "0.1.0",
+  "description": "Zero-knowledge agent passports for Kleidi",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kleidi/shared": "0.1.0",
+    "@stellar/stellar-sdk": "17.5.0",
+    "circomlibjs": "0.1.7",
+    "snarkjs": "0.8.1"
+  }
+}
