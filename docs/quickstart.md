@@ -2,8 +2,6 @@
 
 Give an agent its own wallet on Stellar testnet in about five minutes. You need Node.js 22 or newer. You do not need Rust or the Stellar CLI.
 
-> **Test money only.** Kleidi is not audited and refuses to run on mainnet.
->
 > **Not on npm yet?** From a clone of this repository, run `npm install` once, then use `npm run cli -- <command>` wherever this guide says `npx kleidi <command>`.
 
 ## 1. Create the wallet
