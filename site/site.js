@@ -106,11 +106,32 @@ function paintKey() {
 }
 paintKey();
 
+// The keys that came before, as the signer would list them. The fingerprints are made up.
+const fingerprint = () => {
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}…${hex.slice(8)}`;
+};
+let step = 13;
+const recent = [];
+function note() {
+  recent.push([`key ${++step}`, fingerprint()]);
+  if (recent.length > 3) recent.shift();
+  $("log").replaceChildren(...recent.map(([name, print], i) => {
+    const row = document.createElement("li");
+    row.append(el("span", name), el("span", print), el("span", i === recent.length - 1 ? "signs next" : "retired"));
+    return row;
+  }));
+}
+note();
+note();
+note();
+
 function change(turn) {
   const from = now;
   const to = numbers(designs[turn % designs.length]);
   const colour = colours[turn % colours.length];
-  ["--k", "--kl", "--ks"].forEach((name, i) => art.style.setProperty(name, colour[i]));
+  note();
+  ["--k", "--kl", "--ks"].forEach((name, i) => $("show").style.setProperty(name, colour[i]));
   const start = performance.now();
   const frame = (time) => {
     const t = Math.min(1, Math.max(0, (time - start) / 900));
@@ -205,21 +226,24 @@ for (const name of Object.keys(samples)) {
   tab.addEventListener("click", () => show(name));
   $("tabs").append(tab);
 }
-const copyCode = el("button", "Copy", "copy");
+$("copy-init").addEventListener("click", () => copy("npx kleidi init"));
+const copyCode = el("button", "copy", "copy");
 copyCode.type = "button";
 copyCode.addEventListener("click", () => copy(samples[current]));
 $("tabs").append(copyCode);
 show("Pay");
 
 for (const [what, command] of [
-  ["Install", "npm install kleidi @kleidi/sdk"],
-  ["Create the wallet", "npx kleidi init"],
-  ["Open the dashboard", "npx kleidi ui"],
+  ["install", "npm install kleidi @kleidi/sdk"],
+  ["create the wallet", "npx kleidi init"],
+  ["open the dashboard", "npx kleidi ui"],
 ]) {
   const row = document.createElement("li");
   const words = document.createElement("div");
-  words.append(el("span", what), el("code", command));
-  const button = el("button", "Copy");
+  const line = el("code", "");
+  line.append(el("b", "$ ", "p"), command);
+  words.append(el("span", `# ${what}`), line);
+  const button = el("button", "copy", "quiet");
   button.type = "button";
   button.setAttribute("aria-label", `Copy: ${command}`);
   button.addEventListener("click", () => copy(command));
