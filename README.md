@@ -16,6 +16,7 @@ await wallet.pay({ to: "G...", amount: xlm("0.1"), requestId: "order-1001" });
 | Guide | For |
 | --- | --- |
 | [Quickstart](docs/quickstart.md) | Create a wallet and make a payment in five minutes |
+| [Dashboard](docs/dashboard.md) | See the wallet, try payments, and copy working code |
 | [Connect an agent](docs/agents.md) | Claude Agent SDK, OpenAI Agents SDK, LangChain, Vercel AI SDK, and MCP clients |
 | [Pay x402 sellers](docs/x402.md) | Buy from any approved x402 seller on Stellar testnet |
 | [Charge for an API](docs/sellers.md) | Add a price to a route, for Kleidi and x402 wallets |
@@ -29,10 +30,10 @@ You need Node.js 22+. To change the contracts, you also need Rust 1.91+ with `wa
 ```bash
 npm install
 npm run cli -- init
-npm run cli -- status
+npm run ui
 ```
 
-`npm run cli --` runs the same commands as `npx kleidi`, from source. In this repository, `npm run signer` runs the signer in the terminal. After changing the vault contract, run `npm run build:vault` to update the copy that `init` deploys.
+`npm run ui` opens the [dashboard](docs/dashboard.md). `npm run cli --` runs the same commands as `npx kleidi`, from source. In this repository, `npm run signer` runs the signer in the terminal. After changing the vault contract, run `npm run build:vault` to update the copy that `init` deploys.
 
 `npm run deploy:vault` and `npm run redeploy:vault` build and deploy the vault from source with the Stellar CLI. They use fixed test limits.
 
@@ -111,6 +112,7 @@ npm run test:signer
 npm run test:sdk
 npm run test:seller
 npm run test:docs
+npm run test:ui
 npm run test:contracts
 npm run test:mcp
 npm run test:crash
