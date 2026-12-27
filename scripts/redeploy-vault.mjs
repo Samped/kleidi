@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Deploy a new vault from the current wasm. Keeps owner, guardian, and fee-payer
- * keys. Starts a fresh signer directory because lane keys are bound to the vault
- * address. Never prints seeds.
+ * Deploy a new vault from the current wasm. Rotates owner and guardian seeds,
+ * keeps fee-payer keys, and starts a fresh signer directory because lane keys
+ * are bound to the vault address. Never prints seeds.
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -20,13 +20,15 @@ import { Asset, Keypair, Networks } from "@stellar/stellar-sdk";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { ensureToken, KleidiSigner } from "../packages/signer/src/index.ts";
 import { keyHash } from "../packages/encoding/src/index.ts";
+import { ensureIdentity, stellarArgs } from "./stellar-source.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const secrets = join(root, ".secrets");
 mkdirSync(secrets, { recursive: true, mode: 0o700 });
 
 function run(cmd, args) {
-  return execFileSync(cmd, args, {
+  const finalArgs = cmd === "stellar" ? stellarArgs(root, args) : args;
+  return execFileSync(cmd, finalArgs, {
     encoding: "utf8",
     cwd: root,
     env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
@@ -66,6 +68,14 @@ function sideKey(name) {
   return Buffer.from(readFileSync(join(secrets, name), "utf8").trim(), "hex");
 }
 
+function rotateSideKey(name) {
+  const path = join(secrets, name);
+  if (existsSync(path)) {
+    renameSync(path, `${path}.prev`);
+  }
+  writeFileSync(path, randomBytes(32).toString("hex"), { mode: 0o600 });
+}
+
 const oldWalletPath = join(secrets, "wallet.json");
 if (!existsSync(oldWalletPath)) throw new Error("missing .secrets/wallet.json");
 const oldWallet = JSON.parse(readFileSync(oldWalletPath, "utf8"));
@@ -80,6 +90,7 @@ if (existsSync(oldSigner)) {
 const deployer = keypairFile("deployer.secret");
 const feePayer = keypairFile("fee-payer.secret");
 const recipient = keypairFile("recipient.secret");
+ensureIdentity(root, "kleidi-deployer", join(secrets, "deployer.secret"));
 curlFriendbot(deployer.publicKey());
 curlFriendbot(feePayer.publicKey());
 curlFriendbot(recipient.publicKey());
@@ -95,7 +106,7 @@ const wasmHash = lastLine(
     "--wasm",
     wasm,
     "--source-account",
-    deployer.secret(),
+    "kleidi-deployer",
     "--network",
     "testnet",
   ]),
@@ -127,6 +138,10 @@ const signer = new KleidiSigner({
   vaultAddress,
 });
 
+rotateSideKey("owner.seed");
+rotateSideKey("guardian1.seed");
+rotateSideKey("guardian2.seed");
+rotateSideKey("guardian3.seed");
 const owner = ml_dsa65.keygen(sideKey("owner.seed"));
 const g1 = ml_dsa65.keygen(sideKey("guardian1.seed"));
 const g2 = ml_dsa65.keygen(sideKey("guardian2.seed"));
@@ -140,7 +155,7 @@ const deployed = lastLine(
     "--wasm-hash",
     wasmHash,
     "--source-account",
-    deployer.secret(),
+    "kleidi-deployer",
     "--network",
     "testnet",
     "--salt",
