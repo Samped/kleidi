@@ -29,7 +29,7 @@ button{font:inherit;color:inherit}
 .logo{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600;font-size:21px;letter-spacing:-.02em;margin-right:auto}
 .logo img{border-radius:8px;box-shadow:0 0 0 1px #ffffff3d}
 nav{display:flex;gap:4px}
-nav a{color:#fff;text-decoration:none;font-weight:500;padding:10px 12px;border-radius:var(--round)}
+nav a{white-space:nowrap;color:#fff;text-decoration:none;font-weight:500;padding:10px 12px;border-radius:var(--round)}
 nav a:hover{background:var(--deep)}
 
 .hero{background:var(--blue);color:#fff;overflow:hidden}
@@ -84,9 +84,9 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 2
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:#0c1230;color:#fff;box-shadow:0 0 0 2px #fff;padding:12px 20px;border-radius:var(--round);font-weight:600;visibility:hidden}
 #toast.show{visibility:visible}
 
+@media(max-width:800px){nav{display:none}}
 @media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr);}.hero h1{font-size:clamp(38px,8vw,62px)}.keyart{display:grid;justify-items:center}.keyart svg{max-width:300px}.hero p{font-size:clamp(18px,2.8vw,22px)}.two,.even,.blue .two{grid-template-columns:minmax(0,1fr)}.cases{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){
-  nav{display:none}
   .cases,.turn{grid-template-columns:minmax(0,1fr);gap:28px}
   .works div{grid-template-columns:minmax(0,1fr);gap:2px}
   pre{padding:18px 16px;font-size:13.5px;min-height:0}
