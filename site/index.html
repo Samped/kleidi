@@ -33,7 +33,7 @@
 <section class="band" id="rotation"><div class="wrap">
   <div class="two">
     <h2 class="big">How it works</h2>
-    <p>We call it the Enigma principle: one key, one payment, then it’s dead. The rotors in an Enigma machine moved with every letter typed. Kleidi’s key changes with every payment. Most wallets use one key forever, so one leak can cost you everything.</p>
+    <p>We call it the Enigma principle: one key, one payment, then it’s dead. The rotors in an Enigma machine moved with every letter typed. Kleidi’s key changes with every payment. Most wallets use one key forever, so one leak can cost you everything. Your limits sit on top, so even the right key can’t overspend.</p>
   </div>
   <div class="machine" id="machine">
     <div class="bar"><span>vault/src/lib.rs, shortened</span><button type="button" class="quiet" id="pause">pause</button></div>
@@ -41,9 +41,9 @@
       <pre id="contract" tabindex="0"></pre>
       <div class="state" id="state" aria-hidden="true">
         <h3 id="who">Payment</h3>
-        <dl><dt>amount</dt><dd id="m-amount"></dd><dt>signed by</dt><dd id="m-signer"></dd><dt>next key</dt><dd id="m-next"></dd></dl>
+        <dl><dt>to</dt><dd id="m-to"></dd><dt>amount</dt><dd id="m-amount"></dd><dt>signed by</dt><dd id="m-signer"></dd><dt>next key</dt><dd id="m-next"></dd></dl>
         <h3>Vault</h3>
-        <dl><dt>step</dt><dd id="m-step"></dd><dt>key_hash</dt><dd id="m-key"></dd></dl>
+        <dl><dt>step</dt><dd id="m-step"></dd><dt>key_hash</dt><dd id="m-key"></dd><dt>max payment</dt><dd>5 USDC</dd><dt>last 24 h</dt><dd id="m-spent"></dd></dl>
         <h3>Retired keys</h3>
         <ol id="m-old"></ol>
         <p id="m-result"></p>
@@ -51,11 +51,29 @@
     </div>
     <ol class="says" id="says">
       <li><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
-      <li><h3>Then it’s retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
+      <li><h3>Your limits are checked</h3><p>Address, amount, and 24-hour total. The contract does this, so your agent can’t switch it off.</p></li>
+      <li><h3>The key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
       <li><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
     </ol>
   </div>
-  <p class="also">Your rules sit on top. Even with the right key, the vault pays only addresses you approve, up to your limits. If you ever need to replace every key, two of your three guardians can do it.</p>
+  <h3 class="sub">What every payment has to pass</h3>
+  <div class="table"><table>
+    <thead><tr><th>Rule</th><th>What it does</th><th>Enforced by</th><th>Error you get</th></tr></thead>
+    <tbody>
+      <tr><td>Approved addresses</td><td>Pays only the addresses on your list</td><td>contract</td><td><code>RECIPIENT_NOT_ALLOWED</code></td></tr>
+      <tr><td>Payment cap</td><td>Sets the largest single payment</td><td>contract</td><td><code>LIMIT_EXCEEDED</code></td></tr>
+      <tr><td>Daily cap</td><td>Sets the most it can spend in 24 hours</td><td>contract</td><td><code>DAILY_LIMIT_EXCEEDED</code></td></tr>
+      <tr><td>Lane budgets</td><td>Runs up to 8 payments at once, each lane with its own daily budget</td><td>contract</td><td><code>LIMIT_EXCEEDED</code></td></tr>
+      <tr><td>One-time key</td><td>Refuses every key except the current one</td><td>contract</td><td><code>BAD_KEY</code></td></tr>
+      <tr><td>Freeze</td><td>Stops all payments until the owner unfreezes</td><td>contract</td><td><code>FROZEN</code></td></tr>
+      <tr><td>No double payments</td><td>Never pays the same <code>requestId</code> twice</td><td>signer</td><td><code>ALREADY_PAID</code></td></tr>
+    </tbody>
+  </table></div>
+  <dl class="facts">
+    <div><dt>Changing a limit</dt><dd>Run <code>kleidi set-policy</code>. It needs the owner key, and agents get no tool for it.</dd></div>
+    <div><dt>Losing a key</dt><dd>Two of three guardians can replace every key. The owner can cancel it during a delay you choose at setup.</dd></div>
+    <div><dt>Waiting for a payment</dt><dd>Most take 5 to 15 seconds. Allow 180 in your agent’s tool settings for busy times.</dd></div>
+  </dl>
 </div></section>
 
 <section class="band" id="code"><div class="wrap two">
