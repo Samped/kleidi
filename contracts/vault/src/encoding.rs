@@ -46,6 +46,19 @@ pub fn intent_hash(
         .into()
 }
 
+pub fn deposit_intent_hash(
+    env: &Env,
+    pool: &Address,
+    vault: &Address,
+    commitment: &BytesN<32>,
+) -> BytesN<32> {
+    let mut preimage = Bytes::from_slice(env, b"kleidi-deposit");
+    preimage.append(&address_strkey_bytes(pool));
+    preimage.append(&address_strkey_bytes(vault));
+    preimage.append(&Bytes::from(commitment.clone()));
+    env.crypto().sha256(&preimage).into()
+}
+
 fn append_u32(buf: &mut Bytes, value: u32) {
     buf.extend_from_array(&value.to_be_bytes());
 }
