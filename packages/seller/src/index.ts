@@ -65,6 +65,11 @@ type Terms = { amount: string; recipient: string; token: string; network: string
 
 /** Clock differences to allow between this server and the network. */
 const SKEW_SECONDS = 10;
+/**
+ * How long a buyer who paid in time can still collect. Long enough to outlast an outage here
+ * or a crash there.
+ */
+const COLLECT_SECONDS = 86_400;
 
 function memoryStore(): PaymentStore {
   const used = new Set<string>();
@@ -210,11 +215,16 @@ export function createPaywall(opts: PaywallOptions) {
       if (!challenge || !txHash || !signature) return refuse(resource, "payment required");
       const issued = issuedAt(challenge, resource);
       if (issued === null) return refuse(resource, "challenge was not issued for this request");
-      if (Date.now() / 1000 > issued + ttl) return refuse(resource, "challenge has expired");
+      if (Date.now() / 1000 > issued + ttl + COLLECT_SECONDS) return refuse(resource, "challenge has expired");
       if (!/^[0-9a-f]{64}$/.test(txHash)) return refuse(resource, "invalid transaction hash");
 
       const record = await lookup(txHash);
-      if (record.status !== "success") return refuse(resource, `payment is ${record.status}`);
+      if (record.status !== "success") {
+        const refusal = refuse(resource, `payment is ${record.status}`);
+        // This server's view of the network can be behind the buyer's.
+        if (record.status === "missing") refusal.headers["retry-after"] = "5";
+        return refusal;
+      }
       const signed = Keypair.fromPublicKey(record.payer).verify(
         claimMessage(challenge, txHash),
         Buffer.from(signature, "base64"),
@@ -223,6 +233,9 @@ export function createPaywall(opts: PaywallOptions) {
       if (record.time < issued - SKEW_SECONDS) {
         return refuse(resource, "payment is older than the challenge");
       }
+      if (record.time > issued + ttl + SKEW_SECONDS) {
+        return refuse(resource, "payment was made after the challenge expired");
+      }
       const paid = record.transfers.find(
         (item) => item.token === token && item.to === opts.recipient && item.amount >= opts.price,
       );
@@ -230,7 +243,11 @@ export function createPaywall(opts: PaywallOptions) {
       if (!(await store.claim(txHash))) {
         return { ok: false, status: 409, body: { error: "payment was already used" }, headers: {} };
       }
-      return { ok: true, headers: {}, payment: { txHash, payer: record.payer, from: paid.from, amount: paid.amount } };
+      return {
+        ok: true,
+        headers: { [PAYMENT_HEADERS.accepted]: txHash },
+        payment: { txHash, payer: record.payer, from: paid.from, amount: paid.amount },
+      };
     },
   };
 }
