@@ -10,8 +10,8 @@ const own = ["index.html", "site.css", "site.js", "dashboard.png"];
 // Kept in one place, with the dashboard.
 const shared = [
   "key.js", "icon.svg",
-  "fonts/instrument-sans.woff2", "fonts/instrument-sans.LICENSE.txt",
-  "fonts/jetbrains-mono.woff2", "fonts/jetbrains-mono.LICENSE.txt",
+  "fonts/geist.woff2", "fonts/geist.LICENSE.txt",
+  "fonts/geist-mono.woff2", "fonts/geist-mono.LICENSE.txt",
 ];
 const files = new Map([
   ...own.map((name) => [name, join(root, "site", name)]),
