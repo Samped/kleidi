@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,12 +24,16 @@ import {
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { Kleidi } from "../packages/sdk/src/index.ts";
 import { KleidiSigner } from "../packages/signer/src/index.ts";
+import { atomicWrite } from "../packages/shared/src/index.ts";
+import { ensureIdentity, stellarArgs } from "./stellar-source.mjs";
 import {
   intentHash,
   keyHash,
   networkIdFromPassphrase,
   ownerMessage,
   paymentMessage,
+  policyExtra,
+  recoveryExtra,
   signatureScVal,
 } from "../packages/encoding/src/index.ts";
 
@@ -74,6 +78,8 @@ export async function client() {
     feePayerSecret: feeSecret(),
     recipients: state.recipients ?? [state.recipient],
     passportAgentId: "demo-approved",
+    poolAddress: state.poolAddress,
+    passportAddress: state.passportAddress,
   });
 }
 
@@ -95,14 +101,15 @@ function invoke(fnArgs, { send = true, cost = false } = {}) {
     "--id",
     state.vaultAddress,
     "--source-account",
-    feeSecret(),
+    "kleidi-fee-payer",
     "--network",
     "testnet",
   ];
   if (!send) args.push("--send=no");
   if (cost) args.push("--cost");
   args.push("--", ...fnArgs);
-  return execFileSync("stellar", args, {
+  ensureIdentity(root, "kleidi-fee-payer", join(secrets, "fee-payer.secret"));
+  return execFileSync("stellar", stellarArgs(root, args), {
     encoding: "utf8",
     cwd: root,
     env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
@@ -330,27 +337,39 @@ export async function conflictFreeze() {
   };
 }
 
+async function existingLanes(wallet) {
+  const lanes = [];
+  for (let laneId = 0; laneId < 8; laneId++) {
+    try {
+      lanes.push({ laneId, step: Number((await wallet.lane(laneId)).step) });
+    } catch (err) {
+      if (err.code !== "BAD_LANE") throw err;
+    }
+  }
+  return lanes;
+}
+
 export async function guardianRecover() {
   const wallet = await client();
   const state = loadState();
   const status = jsonSafe(await wallet.status());
-  const nextStep = Number(status.lane0_step) + 1;
-  mkdirSync(join(secrets, "signer-recovery"), { recursive: true, mode: 0o700 });
+  const lanes = await existingLanes(wallet);
+  // Every recovery gets a new master seed. Reusing one would not recover from a stolen seed.
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const recoveryDir = join(secrets, `signer-recovery-${stamp}`);
   const recovery = new KleidiSigner({
-    dataDir: join(secrets, "signer-recovery"),
+    dataDir: recoveryDir,
     token: "unused",
     networkPassphrase: Networks.TESTNET,
     vaultAddress: state.vaultAddress,
   });
-  const newKeys = recovery.derive(0, nextStep);
-  const newHash = keyHash(newKeys.publicKey);
-  const nonce = Number(status.recovery_nonce);
+  const newHashes = lanes.map(({ laneId, step }) => keyHash(recovery.derive(laneId, step + 1).publicKey));
   const message = ownerMessage({
     domain: "kleidi-recover",
     networkId: networkIdFromPassphrase(Networks.TESTNET),
     vaultAddress: state.vaultAddress,
-    nonce,
-    extra: newHash,
+    nonce: Number(status.recovery_nonce),
+    extra: recoveryExtra(newHashes),
   });
   const g1 = loadGuardian("guardian1.seed");
   const g2 = loadGuardian("guardian2.seed");
@@ -361,9 +380,9 @@ export async function guardianRecover() {
   const dir = mkdtempSync(join(tmpdir(), "kleidi-recover-"));
   const sigsPath = writeJson(dir, "sigs.json", sigs);
   const proposed = invoke([
-    "propose",
-    "--new_key_hash",
-    Buffer.from(newHash).toString("hex"),
+    "propose_lanes",
+    "--new_key_hashes",
+    JSON.stringify(newHashes.map((hash) => hash.toString("hex"))),
     "--sigs-file-path",
     sigsPath,
   ]);
@@ -371,17 +390,80 @@ export async function guardianRecover() {
   const executed = invoke(["execute"]);
   const liveSeed = join(secrets, "signer", "master.seed");
   if (existsSync(liveSeed)) {
-    copyFileSync(liveSeed, join(secrets, "signer", "master.seed.prev"));
+    copyFileSync(liveSeed, join(secrets, "signer", `master.seed.prev-${stamp}`));
   }
-  copyFileSync(join(secrets, "signer-recovery", "master.seed"), liveSeed);
+  copyFileSync(join(recoveryDir, "master.seed"), liveSeed);
   const after = jsonSafe(await wallet.status());
   return {
-    note: "Two guardians proposed a new lane key, waited out the delay, and executed recovery.",
+    note: "Two guardians proposed new lane keys, waited out the delay, and executed recovery.",
     proposed: proposed.trim(),
     executed: executed.trim(),
-    installedStep: nextStep,
+    lanes: lanes.map(({ laneId, step }) => ({ laneId, installedStep: step + 1 })),
     status: after,
   };
+}
+
+/** Sign an owner message and call the vault with it. */
+async function ownerCall({ fn, domain, extra, nonceField = "owner_nonce", args = [], keyArg = "owner_public_key", sigArg = "owner_sig" }) {
+  const wallet = await client();
+  const state = loadState();
+  const status = jsonSafe(await wallet.status());
+  const owner = loadOwner();
+  const message = ownerMessage({
+    domain,
+    networkId: networkIdFromPassphrase(Networks.TESTNET),
+    vaultAddress: state.vaultAddress,
+    nonce: Number(status[nonceField]),
+    extra,
+  });
+  const sig = ml_dsa65.sign(message, owner.secretKey, { context: new Uint8Array() });
+  invoke([
+    fn,
+    ...args,
+    `--${keyArg}`,
+    Buffer.from(owner.publicKey).toString("hex"),
+    `--${sigArg}`,
+    Buffer.from(sig).toString("hex"),
+  ]);
+  return jsonSafe(await wallet.status());
+}
+
+export async function ownerFreeze() {
+  return ownerCall({
+    fn: "freeze",
+    domain: "kleidi-freeze",
+    args: ["--as_guardian", "false"],
+    keyArg: "public_key",
+    sigArg: "sig",
+  });
+}
+
+export async function ownerUnfreeze() {
+  return ownerCall({ fn: "unfreeze", domain: "kleidi-unfreeze", keyArg: "public_key", sigArg: "sig" });
+}
+
+export async function cancelRecovery() {
+  return ownerCall({ fn: "cancel_recovery", domain: "kleidi-cancel", nonceField: "recovery_nonce" });
+}
+
+/** Replace the whole policy. Recipients that are not listed lose access. */
+export async function setPolicy({ maxPayment, dailyLimit, recipients }) {
+  if (!recipients.length) throw new Error("policy needs at least one recipient");
+  const status = await ownerCall({
+    fn: "set_policy",
+    domain: "kleidi-policy",
+    extra: policyExtra({ recipients, maxPayment, dailyLimit }),
+    args: [
+      "--policy",
+      JSON.stringify({
+        recipients,
+        max_payment: maxPayment.toString(),
+        daily_limit: dailyLimit.toString(),
+      }),
+    ],
+  });
+  atomicWrite(join(secrets, "wallet.json"), JSON.stringify({ ...loadState(), recipients }, null, 2));
+  return { status, recipients };
 }
 
 export async function addLane(laneId = 1, budget = 200000000n) {
