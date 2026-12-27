@@ -696,6 +696,14 @@
                           },
                           {
                             "key": {
+                              "symbol": "spent_day"
+                            },
+                            "val": {
+                              "u64": "19675"
+                            }
+                          },
+                          {
+                            "key": {
                               "symbol": "step"
                             },
                             "val": {

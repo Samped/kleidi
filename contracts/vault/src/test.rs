@@ -2,7 +2,9 @@
 extern crate std;
 
 use super::*;
-use crate::encoding::{intent_hash, intent_xdr, key_hash, owner_message, payment_message};
+use crate::encoding::{
+    deposit_intent_hash, intent_hash, intent_xdr, key_hash, owner_message, payment_message,
+};
 use ml_dsa::{ExpandedSigningKey, MlDsa65};
 use soroban_sdk::auth::ContractContext;
 use soroban_sdk::testutils::{Address as _, BytesN as _, Ledger};
@@ -115,6 +117,61 @@ fn transfer_context(s: &Setup, to: &Address, amount: i128) -> Context {
     })
 }
 
+fn deposit_context(s: &Setup, pool: &Address, commitment: &BytesN<32>) -> Context {
+    Context::Contract(ContractContext {
+        contract: pool.clone(),
+        fn_name: Symbol::new(&s.env, "deposit"),
+        args: (s.vault.clone(), commitment.clone()).into_val(&s.env),
+    })
+}
+
+fn set_pool(s: &Setup, pool: &Address, denomination: i128) {
+    let mut extra = Bytes::new(&s.env);
+    extra.append(&pool.clone().to_string().to_bytes());
+    extra.extend_from_array(&denomination.to_be_bytes());
+    let msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-pool",
+        s.client.status().owner_nonce,
+        Some(&extra),
+    );
+    s.client.set_pool(
+        pool,
+        &denomination,
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &msg),
+    );
+}
+
+fn make_deposit_sig(
+    s: &Setup,
+    pool: &Address,
+    commitment: &BytesN<32>,
+    next: &ExpandedSigningKey<MlDsa65>,
+    payload: &BytesN<32>,
+) -> Signature {
+    let intent = deposit_intent_hash(&s.env, pool, &s.vault, commitment);
+    let next_hash = pk_hash(&s.env, next);
+    let message = payment_message(
+        &s.env,
+        &s.vault,
+        0,
+        0,
+        payload,
+        &next_hash,
+        &intent,
+    );
+    Signature {
+        intent_hash: intent,
+        lane_id: 0,
+        next_key_hash: next_hash,
+        public_key: pk_bytes(&s.env, &s.lane0),
+        sig: sign_bytes(&s.env, &s.lane0, &message),
+        signature_payload: payload.clone(),
+    }
+}
+
 fn make_payment_sig(
     s: &Setup,
     signer: &ExpandedSigningKey<MlDsa65>,
@@ -200,6 +257,32 @@ fn encoding_intent_and_message_are_stable() {
         hex::encode(message.to_array()),
         "b0e563450523bd1bdbe5970f15625a8608fa7062e5365140a866aa8a3f7c7b83"
     );
+}
+
+#[test]
+fn recovery_and_policy_extras_match_typescript() {
+    let env = Env::default();
+    let hashes = vec![
+        &env,
+        BytesN::from_array(&env, &[0x11; 32]),
+        BytesN::from_array(&env, &[0x22; 32]),
+    ];
+    let mut recovery = [0u8; 32];
+    crate::hashes_extra(&env, &hashes).copy_into_slice(&mut recovery);
+    assert_eq!(hex::encode(recovery), "35904f082b1e17b8ce2a15ec77f682d62db3767cf216393805d75599ceb17d45");
+
+    let address = |text: &str| Address::from_string(&String::from_str(&env, text));
+    let policy = Policy {
+        recipients: vec![
+            &env,
+            address("GAY5RGMJ7DYSEJ2LU6TIB3G7CRQJBPLH4QTS5VMGTI6SV6X3C6XJ3AZK"),
+            address("CDVED5G5JRQXOOUEYLQIUQX3SFM4NY7YGKADMXZELAUJN7IDK4WI6VPU"),
+        ],
+        max_payment: 50_000_000,
+        daily_limit: 200_000_000,
+    };
+    let extra = env.crypto().sha256(&policy.to_xdr(&env));
+    assert_eq!(hex::encode(extra.to_array()), "050c00c55d7edd743a1ed5e8ea05185660ea067989e50e6ceb99a8c73bc37c8f");
 }
 
 #[test]
@@ -505,6 +588,144 @@ fn recovery_installs_a_new_key_for_every_lane() {
     assert_eq!(s.client.status().frozen, false);
 }
 
+fn guardian_pair(s: &Setup, message: &BytesN<32>) -> soroban_sdk::Vec<GuardianSig> {
+    vec![
+        &s.env,
+        GuardianSig {
+            public_key: pk_bytes(&s.env, &s.g1),
+            sig: sign_bytes(&s.env, &s.g1, message),
+        },
+        GuardianSig {
+            public_key: pk_bytes(&s.env, &s.g2),
+            sig: sign_bytes(&s.env, &s.g2, message),
+        },
+    ]
+}
+
+fn propose_one(s: &Setup, new_key: BytesN<32>) {
+    let hashes = vec![&s.env, new_key.clone()];
+    let extra = s.env.crypto().sha256(&hashes.clone().to_xdr(&s.env));
+    let recover_msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-recover",
+        s.client.status().recovery_nonce,
+        Some(&extra.into()),
+    );
+    s.client.propose(&new_key, &guardian_pair(s, &recover_msg));
+}
+
+fn cancel_as_owner(s: &Setup) {
+    let nonce = s.client.status().recovery_nonce;
+    let msg = owner_message(&s.env, &s.vault, b"kleidi-cancel", nonce, None);
+    s.client.cancel_recovery(
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &msg),
+    );
+}
+
+#[test]
+fn cancel_recovery_restores_prior_freeze() {
+    let s = setup();
+    propose_one(&s, pk_hash(&s.env, &signer(30)));
+    assert_eq!(s.client.status().frozen, true);
+    cancel_as_owner(&s);
+    assert_eq!(s.client.status().frozen, false);
+
+    let freeze_msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-freeze",
+        s.client.status().owner_nonce,
+        None,
+    );
+    s.client.freeze(
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &freeze_msg),
+        &false,
+    );
+    assert_eq!(s.client.status().frozen, true);
+    propose_one(&s, pk_hash(&s.env, &signer(31)));
+    cancel_as_owner(&s);
+    assert_eq!(s.client.status().frozen, true);
+}
+
+#[test]
+fn freeze_during_recovery_survives_cancel() {
+    let s = setup();
+    propose_one(&s, pk_hash(&s.env, &signer(32)));
+    let freeze_msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-freeze",
+        s.client.status().owner_nonce,
+        None,
+    );
+    s.client.freeze(
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &freeze_msg),
+        &false,
+    );
+    cancel_as_owner(&s);
+    assert_eq!(s.client.status().frozen, true);
+}
+
+#[test]
+fn vault_can_authorize_pool_deposit() {
+    let s = setup();
+    let pool = Address::generate(&s.env);
+    let extra = {
+        let mut extra = Bytes::new(&s.env);
+        extra.append(&Bytes::from(pk_hash(&s.env, &s.lane0)));
+        extra
+    };
+    let _ = extra;
+    let policy_msg = {
+        let recipients = vec![&s.env, s.recipient.clone(), pool.clone()];
+        let policy = Policy {
+            recipients,
+            max_payment: 1_000,
+            daily_limit: 2_500,
+        };
+        let extra = s.env.crypto().sha256(&policy.clone().to_xdr(&s.env));
+        let msg = owner_message(
+            &s.env,
+            &s.vault,
+            b"kleidi-policy",
+            s.client.status().owner_nonce,
+            Some(&extra.into()),
+        );
+        s.client.set_policy(
+            &policy,
+            &pk_bytes(&s.env, &s.owner),
+            &sign_bytes(&s.env, &s.owner, &msg),
+        );
+    };
+    let _ = policy_msg;
+    set_pool(&s, &pool, 100);
+    let commitment = BytesN::from_array(&s.env, &[7u8; 32]);
+    let payload = BytesN::random(&s.env);
+    let sig = make_deposit_sig(&s, &pool, &commitment, &s.lane0_next, &payload);
+    check(
+        &s,
+        sig,
+        vec![
+            &s.env,
+            deposit_context(&s, &pool, &commitment),
+            transfer_context(&s, &pool, 100),
+        ],
+    )
+    .unwrap();
+    assert_eq!(s.client.lane(&0).step, 1);
+
+    let payload = BytesN::random(&s.env);
+    let transfer_only = make_payment_sig(&s, &s.lane0_next, &signer(3), &payload, &pool, 100, 0, 1);
+    assert_eq!(
+        check(&s, transfer_only, vec![&s.env, transfer_context(&s, &pool, 100)]),
+        Err(Ok(Error::BadContext))
+    );
+}
+
 #[test]
 fn two_lanes_share_daily_limit() {
     let s = setup();
@@ -543,6 +764,72 @@ fn two_lanes_share_daily_limit() {
         ),
         Err(Ok(Error::DailyLimitExceeded))
     );
+}
+
+#[test]
+fn recovery_cannot_overwrite_and_freeze_during_delay_survives_execute() {
+    let s = setup();
+    propose_one(&s, pk_hash(&s.env, &signer(30)));
+    assert!(s.client.try_propose(&pk_hash(&s.env, &signer(31)), &guardian_pair(
+        &s,
+        &owner_message(
+            &s.env,
+            &s.vault,
+            b"kleidi-recover",
+            s.client.status().recovery_nonce,
+            Some(
+                &s.env
+                    .crypto()
+                    .sha256(&vec![&s.env, pk_hash(&s.env, &signer(31))].to_xdr(&s.env))
+                    .into(),
+            ),
+        ),
+    )).is_err());
+
+    let freeze_msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-freeze",
+        s.client.status().owner_nonce,
+        None,
+    );
+    s.client.freeze(
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &freeze_msg),
+        &false,
+    );
+    s.env.ledger().with_mut(|l| l.timestamp += 11);
+    s.client.execute();
+    assert_eq!(s.client.status().frozen, true);
+
+    let unfreeze_msg = owner_message(
+        &s.env,
+        &s.vault,
+        b"kleidi-unfreeze",
+        s.client.status().owner_nonce,
+        None,
+    );
+    s.client.unfreeze(
+        &pk_bytes(&s.env, &s.owner),
+        &sign_bytes(&s.env, &s.owner, &unfreeze_msg),
+    );
+    assert_eq!(s.client.status().frozen, false);
+}
+
+#[test]
+fn lane_spend_resets_on_the_next_day() {
+    let s = setup();
+    let payload = BytesN::random(&s.env);
+    let pay = make_payment_sig(&s, &s.lane0, &s.lane0_next, &payload, &s.recipient, 100, 0, 0);
+    check(&s, pay, vec![&s.env, transfer_context(&s, &s.recipient, 100)]).unwrap();
+    assert_eq!(s.client.lane(&0).spent, 100);
+
+    s.env.ledger().with_mut(|l| l.timestamp += 86_400);
+    let next = signer(3);
+    let payload2 = BytesN::random(&s.env);
+    let pay2 = make_payment_sig(&s, &s.lane0_next, &next, &payload2, &s.recipient, 100, 0, 1);
+    check(&s, pay2, vec![&s.env, transfer_context(&s, &s.recipient, 100)]).unwrap();
+    assert_eq!(s.client.lane(&0).spent, 100);
 }
 
 #[allow(dead_code)]
