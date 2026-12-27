@@ -24,7 +24,8 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - Paid APIs accept a receipt only when it is confirmed, pays the expected recipient, covers the quoted price, and the Stellar transaction shows the vault transfer. A receipt can be consumed once.
 - The demo requires POST and a loopback demo token. x402 helpers pay only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
-- Lane spend resets each UTC day. Pool leaves and nullifiers have their TTL extended.
+- Lane spend resets each UTC day.
+- Used keys are stored by hash, so a payment reads the same number of ledger entries however old the lane is. Old keys, pool leaves, and nullifiers can be archived after about a week without use. Stellar restores an archived entry before a transaction can read it, so a used key or nullifier never looks unused.
 - The vault rejects a bare transfer to the pool. Pool deposits must include the commitment.
 - Pool withdraw nullifiers identify the note. Recipient and amount stay bound in the proof.
 - Passport proofs are verified on chain. The contract consumes the nullifier. Local consume stays exclusive so two concurrent verifies cannot both accept the same proof.
