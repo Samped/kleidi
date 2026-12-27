@@ -181,7 +181,7 @@ function walletView() {
     if (vaultShown !== wallet.vault) {
       vaultShown = wallet.vault;
       vaultRow.replaceChildren(...(wallet.vault
-        ? [h("span", { class: "mono" }, short(wallet.vault)), copyButton("Copy address", wallet.vault, "Vault address", "btn on-blue")]
+        ? [h("span", { class: "mono" }, short(wallet.vault)), copyButton("Copy address", wallet.vault, "Vault address", "btn")]
         : []));
     }
     if (chain) {
