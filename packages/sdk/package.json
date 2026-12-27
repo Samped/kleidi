@@ -12,9 +12,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./x402": {
-      "types": "./dist/x402.d.ts",
-      "default": "./dist/x402.js"
+    "./passport-fetch": {
+      "types": "./dist/passport-fetch.d.ts",
+      "default": "./dist/passport-fetch.js"
     }
   },
   "files": [
