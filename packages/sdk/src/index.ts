@@ -12,9 +12,9 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { depositIntentHash, signatureScVal } from "../../encoding/src/index.ts";
-import { provePassport, type PassportProof } from "../../passport/src/index.ts";
-import { sha256Hex } from "../../shared/src/index.ts";
+import { depositIntentHash, signatureScVal } from "@kleidi/encoding";
+import { provePassport, type PassportProof } from "@kleidi/passport";
+import { sha256Hex } from "@kleidi/shared";
 import { KleidiError, mapContractError } from "./errors.ts";
 
 export { KleidiError } from "./errors.ts";
