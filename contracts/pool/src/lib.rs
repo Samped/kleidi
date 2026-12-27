@@ -57,6 +57,13 @@ enum DataKey {
 
 fn bump(env: &Env) {
     env.storage().instance().extend_ttl(BUMP / 2, BUMP);
+    let next: u32 = env.storage().instance().get(&DataKey::NextIndex).unwrap_or(0);
+    for index in 0..next {
+        let key = DataKey::Leaf(index);
+        if env.storage().persistent().has(&key) {
+            env.storage().persistent().extend_ttl(&key, BUMP / 2, BUMP);
+        }
+    }
 }
 
 fn recipients(env: &Env) -> Vec<Address> {
@@ -102,6 +109,9 @@ fn insert_leaf(env: &Env, leaf: &BytesN<32>) -> Result<BytesN<32>, Error> {
         return Err(Error::TreeFull);
     }
     env.storage().persistent().set(&DataKey::Leaf(index), leaf);
+    env.storage()
+        .persistent()
+        .extend_ttl(&DataKey::Leaf(index), BUMP / 2, BUMP);
     let mut current = leaf.clone();
     for level in 0..LEVELS {
         if index % 2 == 0 {
@@ -199,13 +209,16 @@ impl Pool {
         let mut amount_bytes = [0u8; 32];
         let amount = denomination as u128;
         amount_bytes[16..].copy_from_slice(&amount.to_be_bytes());
+        let amount_field = BytesN::from_array(&env, &amount_bytes);
+        let payout = hash2(&env, &recipient_field, &amount_field);
 
         let mut pubs = Vec::new(&env);
         for bytes in [
+            payout,
             root.clone(),
             nullifier.clone(),
             recipient_field,
-            BytesN::from_array(&env, &amount_bytes),
+            amount_field,
         ] {
             pubs.push_back(canonical_fr(&env, &bytes).ok_or(Error::BadPublicInput)?);
         }
@@ -214,7 +227,10 @@ impl Pool {
         }
         env.storage()
             .persistent()
-            .set(&DataKey::Nullifier(nullifier), &true);
+            .set(&DataKey::Nullifier(nullifier.clone()), &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&DataKey::Nullifier(nullifier), BUMP / 2, BUMP);
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         token::Client::new(&env, &token).transfer(
             &env.current_contract_address(),
@@ -237,14 +253,18 @@ impl Pool {
     }
 
     pub fn leaf(env: Env, index: u32) -> BytesN<32> {
-        env.storage()
-            .persistent()
-            .get(&DataKey::Leaf(index))
-            .unwrap()
+        bump(&env);
+        let key = DataKey::Leaf(index);
+        env.storage().persistent().extend_ttl(&key, BUMP / 2, BUMP);
+        env.storage().persistent().get(&key).unwrap()
     }
 
     pub fn denomination(env: Env) -> i128 {
         env.storage().instance().get(&DataKey::Denomination).unwrap()
+    }
+
+    pub fn token(env: Env) -> Address {
+        env.storage().instance().get(&DataKey::Token).unwrap()
     }
 
     pub fn poseidon2(env: Env, left: BytesN<32>, right: BytesN<32>) -> BytesN<32> {
