@@ -26,7 +26,7 @@ import { paidFetch, type PaidFetchOptions, type PayResult } from "./fetch.ts";
 export { KleidiError, mapContractError, type KleidiErrorCode } from "./errors.ts";
 export type { PaidFetchOptions, PayResult } from "./fetch.ts";
 export { LocalKleidi, type LocalWalletOptions } from "./local.ts";
-export { LocalNetwork, xlm } from "@kleidi/shared";
+export { LocalNetwork, usdc, xlm } from "@kleidi/shared";
 
 export type KleidiConfig = {
   /** "testnet" (default), "futurenet", or "standalone". */
@@ -181,8 +181,9 @@ export class Kleidi {
   private async chooseLane(amount: bigint): Promise<number> {
     const ids = await this.existingLanes();
     if (ids.length === 1) return ids[0]!;
-    const [{ pendingAll }, lanes] = await Promise.all([
+    const [{ pendingAll }, { sequence }, lanes] = await Promise.all([
       this.signer("/pending"),
+      this.server.getLatestLedger(),
       Promise.all(ids.map(async (laneId) => ({ laneId, state: await this.lane(laneId) }))),
     ]);
     const today = Math.floor(Date.now() / 86_400_000);
@@ -196,7 +197,8 @@ export class Kleidi {
       const held: SentPayment | undefined = pendingAll.find((rec: SentPayment) => rec.laneId === laneId);
       // Held by another process or an unfinished payment. A seller can hold a lane for
       // minutes, so waiting in line on a working lane is better.
-      return held ? (held.handedOver ? 100 : 1) : 0;
+      if (!held) return 0;
+      return held.handedOver && sequence <= (held.validUntilLedger ?? 0) + 2 ? 100 : 1;
     };
     const picked = (laneId: number) => this.lastPick[laneId] ?? 0;
     // Equal lanes take turns, so payments started together spread out.
