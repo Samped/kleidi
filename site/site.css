@@ -54,6 +54,7 @@ nav a:hover{color:var(--ink)}
 .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px 64px;align-items:start}
 .even{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}
 .two>div>p,.two>p{margin-top:16px;max-width:60ch;color:var(--soft)}
+.two>.big+p{margin-top:4px}
 .two>div>.note{color:var(--ink)}
 /* Cells share their borders. */
 .cases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:40px}
