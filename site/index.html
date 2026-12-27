@@ -35,11 +35,26 @@
     <h2 class="big">The Enigma principle: one key, one payment, then it’s dead</h2>
     <p>The rotors in an Enigma machine moved with every letter typed. Kleidi’s key changes with every payment. Most wallets use one key forever, so one leak can cost you everything.</p>
   </div>
-  <ol class="turn">
-    <li class="used"><div id="k-used"></div><h3>The last key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
-    <li class="now"><div id="k-now"></div><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
-    <li class="next"><div id="k-next"></div><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
-  </ol>
+  <div class="machine" id="machine">
+    <div class="bar"><span>vault/src/lib.rs, shortened</span><button type="button" class="quiet" id="pause">pause</button></div>
+    <div class="parts">
+      <pre id="contract" tabindex="0"></pre>
+      <div class="state" id="state" aria-hidden="true">
+        <h3 id="who">Payment</h3>
+        <dl><dt>amount</dt><dd id="m-amount"></dd><dt>signed by</dt><dd id="m-signer"></dd><dt>next key</dt><dd id="m-next"></dd></dl>
+        <h3>Vault</h3>
+        <dl><dt>step</dt><dd id="m-step"></dd><dt>key_hash</dt><dd id="m-key"></dd></dl>
+        <h3>Retired keys</h3>
+        <ol id="m-old"></ol>
+        <p id="m-result"></p>
+      </div>
+    </div>
+    <ol class="says" id="says">
+      <li><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
+      <li><h3>Then it’s retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
+      <li><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
+    </ol>
+  </div>
   <p class="also">Your rules sit on top. Even with the right key, the vault pays only addresses you approve, up to your limits. If you ever need to replace every key, two of your three guardians can do it.</p>
 </div></section>
 
