@@ -2,28 +2,27 @@
  * Owner/guardian/demo operations. Never prints seeds.
  * Agent tools do not call this module.
  */
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, copyFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   Address,
   BASE_FEE,
   Keypair,
-  Networks,
   Operation,
   TransactionBuilder,
   authorizeEntry,
   inspectAuthEntry,
   nativeToScVal,
   rpc,
+  scValToNative,
+  xdr,
 } from "@stellar/stellar-sdk";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { Kleidi } from "@kleidi/sdk";
 import { KleidiSigner } from "@kleidi/signer";
-import { atomicWrite, dataDir, projectRoot } from "@kleidi/shared";
-import { ensureIdentity, stellarArgs } from "./stellar.mjs";
+import { atomicWrite, dataDir, projectRoot, resolveNetwork } from "@kleidi/shared";
+import { address, connect, fund, send } from "./chain.ts";
 import {
   intentHash,
   keyHash,
@@ -35,8 +34,7 @@ import {
   signatureScVal,
 } from "@kleidi/encoding";
 
-const root = projectRoot();
-const secrets = dataDir(root);
+const secrets = dataDir(projectRoot());
 
 export function loadState() {
   return JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
@@ -66,19 +64,13 @@ function signerToken() {
   return readFileSync(join(secrets, "signer.token"), "utf8").trim();
 }
 
-export async function client() {
-  const state = loadState();
-  return Kleidi.create({
-    vaultAddress: state.vaultAddress,
-    token: state.token,
-    signerUrl: state.signerUrl ?? "http://127.0.0.1:8787",
-    signerToken: signerToken(),
-    feePayerSecret: feeSecret(),
-    recipients: state.recipients ?? [state.recipient],
-    passportAgentId: "demo-approved",
-    poolAddress: state.poolAddress,
-    passportAddress: state.passportAddress,
-  });
+export function client() {
+  return Kleidi.load();
+}
+
+/** Network id for signed messages. */
+function passphrase() {
+  return resolveNetwork(loadState()).passphrase;
 }
 
 function liveSigner() {
@@ -86,38 +78,32 @@ function liveSigner() {
   return new KleidiSigner({
     dataDir: join(secrets, "signer"),
     token: signerToken(),
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: passphrase(),
     vaultAddress: state.vaultAddress,
   });
 }
 
-function invoke(fnArgs, { send = true, cost = false } = {}) {
-  const state = loadState();
-  const args = [
-    "contract",
-    "invoke",
-    "--id",
-    state.vaultAddress,
-    "--source-account",
-    "kleidi-fee-payer",
-    "--network",
-    "testnet",
-  ];
-  if (!send) args.push("--send=no");
-  if (cost) args.push("--cost");
-  args.push("--", ...fnArgs);
-  ensureIdentity(root, "kleidi-fee-payer", join(secrets, "fee-payer.secret"));
-  return execFileSync("stellar", stellarArgs(root, args), {
-    encoding: "utf8",
-    cwd: root,
-    env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
-  });
-}
+const bytes = (value) => nativeToScVal(Buffer.from(value), { type: "bytes" });
+const i128 = (value) => nativeToScVal(BigInt(value), { type: "i128" });
+const u32 = (value) => nativeToScVal(value, { type: "u32" });
+const vec = (items) => xdr.ScVal.scvVec(items);
+/** A contract struct. Keys must be sorted. */
+const struct = (fields) =>
+  xdr.ScVal.scvMap(
+    Object.keys(fields)
+      .sort()
+      .map((key) => new xdr.ScMapEntry({ key: nativeToScVal(key, { type: "symbol" }), val: fields[key] })),
+  );
 
-function writeJson(dir, name, value) {
-  const path = join(dir, name);
-  writeFileSync(path, JSON.stringify(value));
-  return path;
+/** Call a vault function. The fee payer only pays for it; the vault checks the ML-DSA signatures. */
+async function invoke(fn, args = []) {
+  const state = loadState();
+  const { hash, result } = await send(
+    connect(state),
+    Keypair.fromSecret(feeSecret()),
+    Operation.invokeContractFunction({ contract: state.vaultAddress, function: fn, args }),
+  );
+  return { hash, result: result ? scValToNative(result) : null };
 }
 
 function loadGuardian(name) {
@@ -138,7 +124,7 @@ function signPaymentLocal({ keys, nextKeys, laneId, step, payload, to, amount })
   });
   const nextHash = keyHash(nextKeys.publicKey);
   const message = paymentMessage({
-    networkId: networkIdFromPassphrase(Networks.TESTNET),
+    networkId: networkIdFromPassphrase(passphrase()),
     vaultAddress: state.vaultAddress,
     laneId,
     step,
@@ -163,6 +149,7 @@ async function feeAccount(server, feePayer) {
     try {
       return await server.getAccount(feePayer.publicKey());
     } catch (err) {
+      if (err.code === "RPC_UNAVAILABLE") throw err;
       last = err;
       await new Promise((r) => setTimeout(r, 500 * (i + 1)));
     }
@@ -175,9 +162,9 @@ export async function attemptPayWithStepKey({ step, laneId = 0, to, amount }) {
   const signer = liveSigner();
   const keys = signer.derive(laneId, step);
   const nextKeys = signer.derive(laneId, step + 1);
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const { server } = connect(state);
   const feePayer = Keypair.fromSecret(feeSecret());
-  const passphrase = Networks.TESTNET;
+  const networkPassphrase = passphrase();
   const call = {
     contract: state.token,
     function: "transfer",
@@ -190,7 +177,7 @@ export async function attemptPayWithStepKey({ step, laneId = 0, to, amount }) {
   const build = async (auth) =>
     new TransactionBuilder(await feeAccount(server, feePayer), {
       fee: BASE_FEE,
-      networkPassphrase: passphrase,
+      networkPassphrase,
     })
       .addOperation(Operation.invokeContractFunction(auth ? { ...call, auth } : call))
       .setTimeout(120)
@@ -227,8 +214,8 @@ export async function attemptPayWithStepKey({ step, laneId = 0, to, amount }) {
             }),
           };
         },
-        sequence + 100,
-        passphrase,
+        sequence + 30,
+        networkPassphrase,
       );
     }),
   );
@@ -305,31 +292,18 @@ export async function conflictFreeze() {
     to: state.recipient,
     amount: 2000000n,
   });
-  const dir = mkdtempSync(join(tmpdir(), "kleidi-report-"));
-  const aPath = writeJson(dir, "a.json", {
-    intent_hash: Buffer.from(a.intentHash).toString("hex"),
-    lane_id: 0,
-    next_key_hash: Buffer.from(a.nextKeyHash).toString("hex"),
-    public_key: Buffer.from(a.publicKey).toString("hex"),
-    sig: Buffer.from(a.sig).toString("hex"),
-    signature_payload: Buffer.from(a.signaturePayload).toString("hex"),
-  });
-  const bPath = writeJson(dir, "b.json", {
-    intent_hash: Buffer.from(b.intentHash).toString("hex"),
-    lane_id: 0,
-    next_key_hash: Buffer.from(b.nextKeyHash).toString("hex"),
-    public_key: Buffer.from(b.publicKey).toString("hex"),
-    sig: Buffer.from(b.sig).toString("hex"),
-    signature_payload: Buffer.from(b.signaturePayload).toString("hex"),
-  });
-  const raw = invoke(
-    ["report", "--lane_id", "0", "--step", String(step), "--a-file-path", aPath, "--b-file-path", bPath],
-    { cost: true },
-  );
+  const signature = (signed) => signatureScVal({ ...signed, laneId: 0 });
+  const { hash, result } = await invoke("report", [
+    u32(0),
+    nativeToScVal(step, { type: "u64" }),
+    signature(a),
+    signature(b),
+  ]);
   const after = jsonSafe(await wallet.status());
   return {
     note: "Submitted two conflicting current-key signatures.",
-    report: raw.trim(),
+    report: result,
+    hash,
     frozen: after.frozen === true,
     status: after,
   };
@@ -347,101 +321,114 @@ async function existingLanes(wallet) {
   return lanes;
 }
 
+const pendingRecoveryPath = join(secrets, "recovery-pending.json");
+
+/**
+ * Replace every lane key. The first call proposes new keys. If the vault's delay is short it
+ * also finishes; otherwise run it again after the delay.
+ */
 export async function guardianRecover() {
+  if (!existsSync(pendingRecoveryPath)) await proposeRecovery();
+  const pending = JSON.parse(readFileSync(pendingRecoveryPath, "utf8"));
+  const wait = pending.readyAt - Date.now();
+  if (wait > 60_000) {
+    return {
+      note: "Recovery is proposed and the vault is frozen. Run this command again after readyAt.",
+      readyAt: new Date(pending.readyAt).toISOString(),
+    };
+  }
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  const { hash } = await invoke("execute");
+  const liveSeed = join(secrets, "signer", "master.seed");
+  if (existsSync(liveSeed)) {
+    copyFileSync(liveSeed, join(secrets, "signer", `master.seed.prev-${pending.stamp}`));
+  }
+  copyFileSync(join(secrets, `signer-recovery-${pending.stamp}`, "master.seed"), liveSeed);
+  unlinkSync(pendingRecoveryPath);
+  return {
+    note: "The delay passed and the vault now uses the new lane keys.",
+    executed: hash,
+    lanes: pending.lanes,
+    status: jsonSafe(await (await client()).status()),
+  };
+}
+
+export async function proposeRecovery() {
   const wallet = await client();
   const state = loadState();
   const status = jsonSafe(await wallet.status());
   const lanes = await existingLanes(wallet);
   // Every recovery gets a new master seed. Reusing one would not recover from a stolen seed.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const recoveryDir = join(secrets, `signer-recovery-${stamp}`);
   const recovery = new KleidiSigner({
-    dataDir: recoveryDir,
+    dataDir: join(secrets, `signer-recovery-${stamp}`),
     token: "unused",
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: passphrase(),
     vaultAddress: state.vaultAddress,
   });
   const newHashes = lanes.map(({ laneId, step }) => keyHash(recovery.derive(laneId, step + 1).publicKey));
   const message = ownerMessage({
     domain: "kleidi-recover",
-    networkId: networkIdFromPassphrase(Networks.TESTNET),
+    networkId: networkIdFromPassphrase(passphrase()),
     vaultAddress: state.vaultAddress,
     nonce: Number(status.recovery_nonce),
     extra: recoveryExtra(newHashes),
   });
-  const g1 = loadGuardian("guardian1.seed");
-  const g2 = loadGuardian("guardian2.seed");
-  const sigs = [g1, g2].map((g) => ({
-    public_key: Buffer.from(g.publicKey).toString("hex"),
-    sig: Buffer.from(ml_dsa65.sign(message, g.secretKey, { context: new Uint8Array() })).toString("hex"),
-  }));
-  const dir = mkdtempSync(join(tmpdir(), "kleidi-recover-"));
-  const sigsPath = writeJson(dir, "sigs.json", sigs);
-  const proposed = invoke([
-    "propose_lanes",
-    "--new_key_hashes",
-    JSON.stringify(newHashes.map((hash) => hash.toString("hex"))),
-    "--sigs-file-path",
-    sigsPath,
-  ]);
-  await new Promise((r) => setTimeout(r, 16000));
-  const executed = invoke(["execute"]);
-  const liveSeed = join(secrets, "signer", "master.seed");
-  if (existsSync(liveSeed)) {
-    copyFileSync(liveSeed, join(secrets, "signer", `master.seed.prev-${stamp}`));
-  }
-  copyFileSync(join(recoveryDir, "master.seed"), liveSeed);
-  const after = jsonSafe(await wallet.status());
-  return {
-    note: "Two guardians proposed new lane keys, waited out the delay, and executed recovery.",
-    proposed: proposed.trim(),
-    executed: executed.trim(),
-    lanes: lanes.map(({ laneId, step }) => ({ laneId, installedStep: step + 1 })),
-    status: after,
-  };
+  const sigs = ["guardian1.seed", "guardian2.seed"].map(loadGuardian).map((guardian) =>
+    struct({
+      public_key: bytes(guardian.publicKey),
+      sig: bytes(ml_dsa65.sign(message, guardian.secretKey, { context: new Uint8Array() })),
+    }),
+  );
+  const { hash } = await invoke("propose_lanes", [vec(newHashes.map(bytes)), vec(sigs)]);
+  // A little extra, because the vault measures the delay from the ledger's clock.
+  const readyAt = Date.now() + ((state.recoveryDelay ?? 15) + 2) * 1000;
+  atomicWrite(
+    pendingRecoveryPath,
+    JSON.stringify({
+      stamp,
+      readyAt,
+      proposed: hash,
+      lanes: lanes.map(({ laneId, step }) => ({ laneId, installedStep: step + 1 })),
+    }),
+  );
+  return { proposed: hash, readyAt: new Date(readyAt).toISOString() };
 }
 
 /** Sign an owner message and call the vault with it. */
-async function ownerCall({ fn, domain, extra, nonceField = "owner_nonce", args = [], keyArg = "owner_public_key", sigArg = "owner_sig" }) {
+async function ownerCall({ fn, domain, extra, nonceField = "owner_nonce", args = [], after = [] }) {
   const wallet = await client();
   const state = loadState();
   const status = jsonSafe(await wallet.status());
   const owner = loadOwner();
   const message = ownerMessage({
     domain,
-    networkId: networkIdFromPassphrase(Networks.TESTNET),
+    networkId: networkIdFromPassphrase(passphrase()),
     vaultAddress: state.vaultAddress,
     nonce: Number(status[nonceField]),
     extra,
   });
   const sig = ml_dsa65.sign(message, owner.secretKey, { context: new Uint8Array() });
-  invoke([
-    fn,
-    ...args,
-    `--${keyArg}`,
-    Buffer.from(owner.publicKey).toString("hex"),
-    `--${sigArg}`,
-    Buffer.from(sig).toString("hex"),
-  ]);
+  await invoke(fn, [...args, bytes(owner.publicKey), bytes(sig), ...after]);
   return jsonSafe(await wallet.status());
 }
 
 export async function ownerFreeze() {
-  return ownerCall({
-    fn: "freeze",
-    domain: "kleidi-freeze",
-    args: ["--as_guardian", "false"],
-    keyArg: "public_key",
-    sigArg: "sig",
-  });
+  return ownerCall({ fn: "freeze", domain: "kleidi-freeze", after: [nativeToScVal(false)] });
 }
 
 export async function ownerUnfreeze() {
-  return ownerCall({ fn: "unfreeze", domain: "kleidi-unfreeze", keyArg: "public_key", sigArg: "sig" });
+  return ownerCall({ fn: "unfreeze", domain: "kleidi-unfreeze" });
 }
 
 export async function cancelRecovery() {
-  return ownerCall({ fn: "cancel_recovery", domain: "kleidi-cancel", nonceField: "recovery_nonce" });
+  const status = await ownerCall({
+    fn: "cancel_recovery",
+    domain: "kleidi-cancel",
+    nonceField: "recovery_nonce",
+  });
+  if (existsSync(pendingRecoveryPath)) unlinkSync(pendingRecoveryPath);
+  return status;
 }
 
 /** Replace the whole policy. Recipients that are not listed lose access. */
@@ -452,11 +439,10 @@ export async function setPolicy({ maxPayment, dailyLimit, recipients }) {
     domain: "kleidi-policy",
     extra: policyExtra({ recipients, maxPayment, dailyLimit }),
     args: [
-      "--policy",
-      JSON.stringify({
-        recipients,
-        max_payment: maxPayment.toString(),
-        daily_limit: dailyLimit.toString(),
+      struct({
+        recipients: vec(recipients.map(address)),
+        max_payment: i128(maxPayment),
+        daily_limit: i128(dailyLimit),
       }),
     ],
   });
@@ -464,53 +450,18 @@ export async function setPolicy({ maxPayment, dailyLimit, recipients }) {
   return { status, recipients };
 }
 
+/** Add a payment lane with its own fee account, so it can pay at the same time as the others. */
 export async function addLane(laneId = 1, budget = 200000000n) {
   const wallet = await client();
-  const state = loadState();
-  const status = jsonSafe(await wallet.status());
-  const signer = liveSigner();
-  const laneKey = signer.derive(laneId, 0);
-  const hash = keyHash(laneKey.publicKey);
-  const extra = Buffer.concat([
-    (() => {
-      const b = Buffer.alloc(4);
-      b.writeUInt32BE(laneId);
-      return b;
-    })(),
-    hash,
-    (() => {
-      const b = Buffer.alloc(16);
-      let v = BigInt(budget);
-      for (let i = 15; i >= 0; i--) {
-        b[i] = Number(v & 0xffn);
-        v >>= 8n;
-      }
-      return b;
-    })(),
-  ]);
-  const owner = loadOwner();
-  const message = ownerMessage({
-    domain: "kleidi-lane",
-    networkId: networkIdFromPassphrase(Networks.TESTNET),
-    vaultAddress: state.vaultAddress,
-    nonce: Number(status.owner_nonce),
-    extra,
-  });
-  const sig = ml_dsa65.sign(message, owner.secretKey, { context: new Uint8Array() });
-  const raw = invoke([
-    "add_lane",
-    "--lane_id",
-    String(laneId),
-    "--key_hash",
-    hash.toString("hex"),
-    "--budget",
-    budget.toString(),
-    "--owner_public_key",
-    Buffer.from(owner.publicKey).toString("hex"),
-    "--owner_sig",
-    Buffer.from(sig).toString("hex"),
-  ]);
-  return { added: true, laneId, result: raw.trim(), lane: jsonSafe(await wallet.lane(laneId)) };
+  const feePath = join(secrets, `fee-payer-${laneId}.secret`);
+  if (!existsSync(feePath)) writeFileSync(feePath, Keypair.random().secret(), { mode: 0o600 });
+  await fund(connect(loadState()), Keypair.fromSecret(readFileSync(feePath, "utf8").trim()).publicKey());
+  const hash = keyHash(liveSigner().derive(laneId, 0).publicKey);
+  const extra = Buffer.alloc(52);
+  extra.writeUInt32BE(laneId, 0);
+  hash.copy(extra, 4);
+  extra.writeBigUInt64BE(BigInt(budget) >> 64n, 36);
+  extra.writeBigUInt64BE(BigInt(budget) & 0xffffffffffffffffn, 44);
+  await ownerCall({ fn: "add_lane", domain: "kleidi-lane", extra, args: [u32(laneId), bytes(hash), i128(budget)] });
+  return { added: true, laneId, lane: jsonSafe(await wallet.lane(laneId)) };
 }
-
-export { invoke };
