@@ -5,6 +5,8 @@ import {
   intentXdr,
   networkIdFromPassphrase,
   paymentMessage,
+  policyExtra,
+  recoveryExtra,
 } from "./src/index.ts";
 
 const token = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
@@ -33,6 +35,15 @@ const message = paymentMessage({
 assert.equal(
   message.toString("hex"),
   "b0e563450523bd1bdbe5970f15625a8608fa7062e5365140a866aa8a3f7c7b83",
+);
+
+assert.equal(
+  recoveryExtra([Buffer.alloc(32, 0x11), Buffer.alloc(32, 0x22)]).toString("hex"),
+  "35904f082b1e17b8ce2a15ec77f682d62db3767cf216393805d75599ceb17d45",
+);
+assert.equal(
+  policyExtra({ recipients: [to, vault], maxPayment: 50_000_000n, dailyLimit: 200_000_000n }).toString("hex"),
+  "050c00c55d7edd743a1ed5e8ea05185660ea067989e50e6ceb99a8c73bc37c8f",
 );
 
 console.log("encoding vectors match");
