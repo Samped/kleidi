@@ -2,7 +2,7 @@
   "name": "kleidi",
   "version": "0.1.0",
   "description": "Command line tool for a Kleidi vault",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -2,7 +2,7 @@
   "name": "@kleidi/sdk",
   "version": "0.1.0",
   "description": "Pay from a Kleidi vault on Stellar testnet",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -2,7 +2,7 @@
   "name": "@kleidi/signer",
   "version": "0.1.0",
   "description": "Local ML-DSA-65 signer for a Kleidi vault",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -2,7 +2,7 @@
   "name": "@kleidi/seller",
   "version": "0.1.0",
   "description": "Charge for an HTTP endpoint and check Kleidi payments on Stellar",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
