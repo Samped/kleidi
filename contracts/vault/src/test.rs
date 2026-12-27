@@ -878,3 +878,43 @@ fn payment_cost_does_not_grow_with_history() {
     assert_eq!(fresh, reads(1_000));
     assert!(fresh.iter().all(|count| *count < 10), "{:?}", fresh);
 }
+
+#[test]
+fn spending_window_covers_a_day_and_survives_packing() {
+    let s = setup();
+    let spend = |amount: i128| s.env.as_contract(&s.vault, || add_spend(&s.env, amount));
+    let spent = || s.env.as_contract(&s.vault, || rolling_spend(&s.env));
+    let wait = |hours: u64| s.env.ledger().with_mut(|l| l.timestamp += hours * 3600);
+    assert_eq!(spent(), 0);
+    let big = i128::MAX / 4;
+    spend(big);
+    spend(7);
+    wait(1);
+    spend(5);
+    assert_eq!(spent(), big + 12);
+    wait(23);
+    assert_eq!(spent(), big + 12, "still inside the window");
+    wait(1);
+    assert_eq!(spent(), 5, "the first hour left the window");
+    // The slot of the first hour is reused, not added to.
+    spend(3);
+    assert_eq!(spent(), 8);
+    wait(1_000);
+    assert_eq!(spent(), 0);
+}
+
+#[test]
+fn used_keys_remember_their_lane_and_are_refused_everywhere() {
+    let s = setup();
+    let mut lane = s.client.lane(&0);
+    let used = lane.key_hash.clone();
+    s.env.as_contract(&s.vault, || {
+        lane.step = 9;
+        retire_key(&s.env, 3, &lane);
+        assert_eq!(old_key_step(&s.env, 3, &used), Some(9));
+        assert_eq!(old_key_step(&s.env, 0, &used), None);
+        lane.key_hash = BytesN::from_array(&s.env, &[1; 32]);
+        assert!(known_key(&s.env, &lane, &used));
+        assert!(!known_key(&s.env, &lane, &BytesN::from_array(&s.env, &[2; 32])));
+    });
+}
