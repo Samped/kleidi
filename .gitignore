@@ -5,6 +5,7 @@ target/
 .env
 .env.*
 *.wasm
+!packages/cli/wasm/*.wasm
 circuits/build/
 circuits/ptau/
 .secrets/passport/
