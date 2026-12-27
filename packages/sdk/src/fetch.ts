@@ -41,9 +41,10 @@ export type Payer = {
 export async function paidFetch(payer: Payer, url: string, opts: PaidFetchOptions): Promise<Response> {
   const first = await fetch(url, opts.init);
   if (first.status !== 402) return first;
-  const terms = readPaymentRequired(first);
-  if (terms) return payX402(payer, url, opts, terms);
   const ask = (await first.json().catch(() => null)) as PaymentChallenge | null;
+  // Some sellers offer both. The Kleidi way needs no facilitator, so it has less to go wrong.
+  const terms = readPaymentRequired(first);
+  if (terms && !ask?.challenge) return payX402(payer, url, opts, terms);
   if (!ask?.challenge || !/^\d+$/.test(ask.amount ?? "") || !ask.recipient) {
     throw new KleidiError("PAYMENT_NOT_ACCEPTED", "the 402 response uses neither x402 version 2 nor @kleidi/seller");
   }
