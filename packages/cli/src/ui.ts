@@ -1,0 +1,446 @@
+/**
+ * The dashboard: a page on this computer that shows the wallet and can make payments.
+ * It can do what an agent can do, and no more. Owner actions stay on the command line.
+ */
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Asset } from "@stellar/stellar-sdk";
+import { Kleidi, LocalKleidi, LocalNetwork, xlm } from "@kleidi/sdk";
+import { requirePayment } from "@kleidi/seller";
+import { dataDir, projectRoot, readJson, resolveNetwork, tokenAddress } from "@kleidi/shared";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FILES = join(HERE, "..", "ui");
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+/** Fixed list, so a request can never name another file. */
+const PAGES = ["index.html", "app.css", "app.js", "icon.svg", "fonts/instrument-sans.woff2", "fonts/jetbrains-mono.woff2"];
+const MAX_BODY = 64 * 1024;
+const MAX_REPLY = 100_000;
+const CHAIN_CACHE_MS = 5000;
+
+type Lane = { laneId: number; step: number; keyHash: string; budget: string; spentToday: string };
+type Chain = {
+  frozen: boolean;
+  balance: string;
+  maxPayment: string;
+  dailyLimit: string;
+  spent: string;
+  lanes: Lane[];
+};
+/** What the page may know about a payment. Signed entries and purchase challenges are left out. */
+type Row = {
+  requestId: string;
+  to: string;
+  amount: string;
+  status: string;
+  laneId: number;
+  step: number;
+  keyHash?: string;
+  txHash?: string;
+  url?: string;
+  kind: "direct" | "purchase" | "x402" | "pool";
+  at?: number;
+};
+type Backend = {
+  mode: "live" | "demo";
+  about(): Record<string, unknown>;
+  signerOnline(): Promise<boolean>;
+  payments(): Row[];
+  chain(): Promise<Chain>;
+  wallet(): Promise<Pick<Kleidi, "check" | "pay" | "fetch"> | LocalKleidi>;
+  units(amount: string): bigint;
+  settle?(): Promise<unknown>;
+  setFrozen?(frozen: boolean): void;
+};
+
+function secretsPath() {
+  return dataDir(projectRoot());
+}
+
+function purchaseUrl(purchase?: string): string | undefined {
+  try {
+    return purchase ? JSON.parse(purchase).url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Newest first. Payments from before times were recorded stay in the order they were made. */
+function newestFirst(rows: Row[]) {
+  return rows.reverse().sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+function liveBackend(): Backend {
+  const secrets = secretsPath();
+  const state = () => JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
+  let loaded: { stamp: number; wallet: Kleidi } | undefined;
+  const wallet = async () => {
+    // The owner may change the recipient list from a terminal while the page is open.
+    const stamp = statSync(join(secrets, "wallet.json")).mtimeMs;
+    if (loaded?.stamp !== stamp) loaded = { stamp, wallet: await Kleidi.load() };
+    return loaded.wallet;
+  };
+  const symbol = () => {
+    const { token, network } = state();
+    const net = resolveNetwork({ network });
+    if (token === Asset.native().contractId(net.passphrase)) return "XLM";
+    try {
+      return token === tokenAddress("usdc", net.name) ? "USDC" : null;
+    } catch {
+      return null;
+    }
+  };
+  return {
+    mode: "live",
+    about() {
+      const saved = state();
+      return {
+        network: saved.network ?? "testnet",
+        vault: saved.vaultAddress,
+        symbol: symbol(),
+        recipients: saved.recipients ?? [saved.recipient],
+        pool: saved.poolAddress ?? null,
+      };
+    },
+    async signerOnline() {
+      try {
+        const token = readFileSync(join(secrets, "signer.token"), "utf8").trim();
+        const res = await fetch(`${state().signerUrl ?? "http://127.0.0.1:8787"}/health`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(2000),
+        });
+        const body = (await res.json()) as { vault?: string };
+        return res.ok && body.vault === state().vaultAddress;
+      } catch {
+        return false;
+      }
+    },
+    payments() {
+      const records = Object.values(readJson<Record<string, any>>(join(secrets, "signer", "records.json"), {}));
+      // Each payment names the key that follows it, which is how the key it used is known.
+      const keys = new Map(records.map((rec) => [`${rec.laneId}:${rec.step + 1}`, rec.nextKeyHash]));
+      return newestFirst(
+        records.map((rec) => {
+          const url = purchaseUrl(rec.purchase);
+          return {
+            requestId: rec.requestId,
+            to: rec.to,
+            amount: rec.amount,
+            status: rec.status,
+            laneId: rec.laneId,
+            step: rec.step,
+            keyHash: keys.get(`${rec.laneId}:${rec.step}`),
+            txHash: rec.txHash,
+            url,
+            kind: rec.commitmentHex ? "pool" : rec.handedOver ? "x402" : url ? "purchase" : "direct",
+            at: rec.confirmedAt ?? rec.createdAt,
+          };
+        }),
+      );
+    },
+    async chain() {
+      const current = await wallet();
+      const [status, lanes, spent] = await Promise.all([
+        current.status(),
+        current.lanes(),
+        current.spentLastDay(),
+      ]);
+      return {
+        frozen: status.frozen,
+        balance: String(status.balance),
+        maxPayment: String(status.max_payment),
+        dailyLimit: String(status.daily_limit),
+        spent: String(spent),
+        lanes: lanes.map((lane) => ({ ...lane, budget: String(lane.budget), spentToday: String(lane.spentToday) })),
+      };
+    },
+    wallet,
+    units: (amount) => (symbol() ? xlm(amount) : BigInt(amount)),
+    settle: async () => (await wallet()).recoverPending(),
+  };
+}
+
+const DEMO_SHOPS = ["weather-api", "research-shop", "image-studio"];
+
+async function demoBackend(network: LocalNetwork): Promise<Backend> {
+  const wallet = new LocalKleidi({ recipients: DEMO_SHOPS, network, balance: xlm("250") });
+  const rows: Row[] = [];
+  const key = (step: number) => createHash("sha256").update(`kleidi-demo-key-${step}`).digest("hex");
+  // Keep a list of what was paid, because the pretend wallet has no signer to ask.
+  const pay = wallet.pay.bind(wallet);
+  let frozen = false;
+  wallet.pay = async (opts) => {
+    const paid = await pay(opts);
+    const url = purchaseUrl(opts.purchase);
+    rows.push({
+      requestId: paid.requestId,
+      to: opts.to,
+      amount: opts.amount.toString(),
+      status: "confirmed",
+      laneId: 0,
+      step: paid.stepBefore,
+      keyHash: key(paid.stepBefore),
+      txHash: paid.hash,
+      url,
+      kind: url ? "purchase" : "direct",
+      at: Date.now(),
+    });
+    return paid;
+  };
+  const samples: Array<[string, string, string, number]> = [
+    ["research-shop", "1.25", "report-77", 322],
+    ["weather-api", "0.1", "forecast-lagos", 141],
+    ["image-studio", "0.8", "cover-draft-2", 58],
+    ["weather-api", "0.1", "forecast-accra", 12],
+  ];
+  for (const [to, amount, requestId, minutesAgo] of samples) {
+    await wallet.pay({ to, amount: xlm(amount), requestId });
+    rows.at(-1)!.at = Date.now() - minutesAgo * 60_000;
+  }
+  return {
+    mode: "demo",
+    about: () => ({ network: "demo", vault: null, symbol: "XLM", recipients: DEMO_SHOPS, pool: null }),
+    signerOnline: async () => true,
+    payments: () => newestFirst([...rows]),
+    async chain() {
+      const status = await wallet.status();
+      const day = Date.now() - 86_400_000;
+      const spent = rows.filter((row) => row.at! > day).reduce((sum, row) => sum + BigInt(row.amount), 0n).toString();
+      const step = Number(status.lane0_step);
+      return {
+        frozen,
+        balance: status.balance,
+        maxPayment: status.max_payment.toString(),
+        dailyLimit: status.daily_limit.toString(),
+        spent,
+        lanes: [{ laneId: 0, step, keyHash: key(step), budget: status.daily_limit.toString(), spentToday: spent }],
+      };
+    },
+    wallet: async () => wallet,
+    units: xlm,
+    setFrozen(value) {
+      frozen = value;
+      wallet.setFrozen(value);
+    },
+  };
+}
+
+function shellQuote(value: string) {
+  return /^[\w./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** How to run Kleidi from here, so the page can show commands that work as they are. */
+function setup() {
+  const installed = HERE.split(/[\\/]/).includes("node_modules");
+  const root = join(HERE, "..", "..", "..");
+  // A copied command must act on the wallet this page shows, whatever folder it is run from.
+  const env: Record<string, string> = process.env.KLEIDI_DATA_DIR
+    ? { KLEIDI_DATA_DIR: resolve(process.env.KLEIDI_DATA_DIR) }
+    : { KLEIDI_HOME: resolve(projectRoot()) };
+  const prefix = Object.entries(env).map(([name, value]) => `${name}=${shellQuote(value)}`).join(" ");
+  const custom = process.env.KLEIDI_DATA_DIR || process.env.KLEIDI_HOME;
+  return {
+    installed,
+    root: installed ? null : root,
+    env: prefix,
+    hasWallet: existsSync(join(secretsPath(), "wallet.json")),
+    cli: `${custom ? `${prefix} ` : ""}${installed ? "npx kleidi" : "npm run cli --"}`,
+    mcp: {
+      command: installed ? "npx" : "npm",
+      args: installed ? ["--no", "kleidi-mcp"] : ["--prefix", root, "run", "--silent", "mcp"],
+      env,
+    },
+  };
+}
+
+function failure(err: any) {
+  return {
+    error: {
+      code: err?.code ?? "UNKNOWN",
+      message: err?.message ?? String(err),
+      hint: err?.hint,
+      requestId: err?.requestId,
+    },
+  };
+}
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error("request body too large");
+    chunks.push(chunk);
+  }
+  const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  if (!body || typeof body !== "object") throw new Error("expected a JSON object");
+  return body;
+}
+
+function text(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`${name} is missing`);
+  return value.trim();
+}
+
+export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
+  const token = randomBytes(24).toString("hex");
+  const demoNetwork = new LocalNetwork();
+  const demo = await demoBackend(demoNetwork);
+  let live: Backend | undefined;
+  let cache: { from: Backend; at: number; chain: Promise<Chain> } | undefined;
+
+  const backend = () => {
+    if (opts.demo || !setup().hasWallet) return demo;
+    return (live ??= liveBackend());
+  };
+  /** The public Stellar server is slow and limits requests, so several page loads share one read. */
+  const chain = (fresh: boolean) => {
+    const from = backend();
+    if (from.mode === "demo") return from.chain();
+    if (!cache || cache.from !== from || fresh || Date.now() - cache.at > CHAIN_CACHE_MS) {
+      const entry = { from, at: Date.now(), chain: from.chain() };
+      entry.chain.catch(() => {
+        if (cache === entry) cache = undefined;
+      });
+      cache = entry;
+    }
+    return cache.chain;
+  };
+
+  const actions: Record<string, (body: any) => Promise<unknown>> = {
+    "GET /api/wallet": async () => {
+      const current = backend();
+      return {
+        mode: current.mode,
+        ...current.about(),
+        signerOnline: await current.signerOnline(),
+        payments: current.payments().slice(0, 200),
+        setup: setup(),
+      };
+    },
+    "GET /api/chain": () => chain(false),
+    "POST /api/refresh": () => chain(true),
+    "POST /api/check": async (body) => {
+      const current = backend();
+      await (await current.wallet()).check({
+        to: text(body.to, "recipient"),
+        amount: current.units(text(body.amount, "amount")),
+      });
+      return { ok: true };
+    },
+    "POST /api/pay": async (body) => {
+      const current = backend();
+      const paid = await (await current.wallet()).pay({
+        to: text(body.to, "recipient"),
+        amount: current.units(text(body.amount, "amount")),
+        requestId: text(body.requestId, "requestId"),
+      });
+      return { requestId: paid.requestId, txHash: paid.hash, laneId: paid.laneId, step: paid.stepBefore };
+    },
+    "POST /api/fetch": async (body) => {
+      const current = backend();
+      const url = new URL(text(body.url, "URL"));
+      if (!["http:", "https:"].includes(url.protocol)) throw new Error("the URL must start with http or https");
+      const requestId = text(body.requestId, "requestId");
+      const res = await (await current.wallet()).fetch(url.href, {
+        maxPrice: current.units(text(body.maxPrice, "maximum price")),
+        requestId,
+      });
+      const reply = await res.text();
+      const paid = current.payments().find((row) => row.requestId === requestId);
+      return {
+        requestId,
+        status: res.status,
+        contentType: res.headers.get("content-type"),
+        body: reply.slice(0, MAX_REPLY),
+        truncated: reply.length > MAX_REPLY,
+        txHash: paid?.txHash,
+        amount: paid?.amount,
+      };
+    },
+    "POST /api/settle": async () => (await backend().settle?.()) ?? { recovered: false },
+    "POST /api/signer": async () => {
+      if (backend().mode === "demo") return { running: true };
+      const { startSigner } = await import("./process.ts");
+      await startSigner();
+      return { running: true };
+    },
+    "POST /api/demo-freeze": async (body) => {
+      const current = backend();
+      if (!current.setFrozen) throw new Error("only the owner can freeze a real vault, from the command line");
+      current.setFrozen(body.frozen === true);
+      return { ok: true };
+    },
+  };
+
+  const demoShop = requirePayment({ price: xlm("0.1"), recipient: "weather-api", network: demoNetwork });
+  const port = opts.port ?? 4747;
+
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body, (_, value) => (typeof value === "bigint" ? value.toString() : value)));
+  };
+
+  const server = createServer(async (req, res) => {
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "no-referrer");
+    res.setHeader(
+      "content-security-policy",
+      "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
+    try {
+      // Another site can point its own name at this computer. Its requests carry that name.
+      const actualPort = (server.address() as { port: number }).port;
+      if (![`127.0.0.1:${actualPort}`, `localhost:${actualPort}`].includes(req.headers.host ?? "")) {
+        return send(res, 403, { error: { code: "FORBIDDEN", message: "open the page with the link from the terminal" } });
+      }
+      const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (path.startsWith("/api/")) {
+        const given = Buffer.from(String(req.headers["x-kleidi-ui"] ?? ""));
+        const expected = Buffer.from(token);
+        if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+          return send(res, 401, { error: { code: "LOCKED", message: "open the page with the link from the terminal" } });
+        }
+        const key = `${req.method} ${path}`;
+        const action = Object.hasOwn(actions, key) ? actions[key] : undefined;
+        if (!action) return send(res, 404, { error: { code: "NOT_FOUND", message: "not found" } });
+        try {
+          return send(res, 200, await action(req.method === "POST" ? await readBody(req) : {}));
+        } catch (err) {
+          return send(res, 400, failure(err));
+        }
+      }
+      if (path === "/demo/forecast" && backend().mode === "demo") {
+        return demoShop(req, res, () => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ city: "Lagos", sky: "clear", high: 31, low: 24, note: "Sample data" }));
+        });
+      }
+      const name = path === "/" ? "index.html" : path.slice(1);
+      if (req.method !== "GET" || !PAGES.includes(name)) return send(res, 404, { error: { code: "NOT_FOUND", message: "not found" } });
+      res.writeHead(200, { "content-type": TYPES[extname(name)]!, "cache-control": "no-cache" });
+      return res.end(readFileSync(join(FILES, name)));
+    } catch (err) {
+      if (!res.headersSent) return send(res, 500, failure(err));
+      res.end();
+    }
+  });
+  await new Promise<void>((listening, reject) => {
+    server.once("error", (err: NodeJS.ErrnoException) =>
+      reject(err.code === "EADDRINUSE" ? new Error(`port ${port} is in use; choose another with --port`) : err),
+    );
+    server.listen(port, "127.0.0.1", listening);
+  });
+  const { port: actual } = server.address() as { port: number };
+  // The part after # is never sent to a server or written to a log.
+  return { server, token, demo: backend().mode === "demo", url: `http://127.0.0.1:${actual}/#key=${token}` };
+}
