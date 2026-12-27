@@ -27,6 +27,8 @@ export type PendingPayment = {
   validUntilLedger?: number;
   txHash?: string;
   commitmentHex?: string;
+  /** Someone else sends the transaction, such as an x402 facilitator. */
+  handedOver?: boolean;
   status: "pending" | "submitted" | "confirmed" | "failed";
 };
 
@@ -182,6 +184,8 @@ export class KleidiSigner {
     quotedPrice?: string;
     requestHash?: string;
     commitmentHex?: string;
+    /** Set when someone else sends the transaction, such as an x402 facilitator. */
+    handedOver?: string;
   }) {
     if (!input.requestId || input.requestId.length > 128) {
       const err: any = new Error("invalid requestId");
@@ -273,6 +277,7 @@ export class KleidiSigner {
       quotedPrice: input.quotedPrice ?? input.amount,
       requestHash: input.requestHash ?? sha256Hex(input.requestId),
       commitmentHex: input.commitmentHex,
+      handedOver: input.handedOver ? true : undefined,
       status: "pending",
     };
     records[input.requestId] = record;
