@@ -16,7 +16,8 @@ Kleidi is testnet-only hackathon software. It is not audited.
 ## Trust boundaries
 
 - An agent with shell or file access on the same machine can read `.secrets`, including the owner key. See [docs/agents.md](docs/agents.md).
-- Agents may call only `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`.
+- Agents may call only `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`, plus `wallet_fetch` for sites the owner lists in `KLEIDI_FETCH_ORIGINS`. It refuses redirects.
+- An x402 seller holds a signed payment for one amount to one approved address until it expires. It can collect once, or not at all. Its claims about payment are checked on chain.
 - Passport secrets stay in `.secrets/passport/` and are never printed.
 - Pool note secrets stay in `.secrets/pool/` and are stored encrypted. The key is in the same folder, so this protects a copied state file, not a stolen `.secrets` folder.
 - A passport proof is an extra check. It does not replace the ML-DSA payment signature.
@@ -26,7 +27,7 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - `@kleidi/seller` holds no keys. It checks each payment on Stellar for success, token, recipient, amount, and age, and accepts it only from the account that sent it. Each transaction works once. By default that record is in memory; several servers must share a `secret` and `store`.
 - The passport API still checks payments through the buyer's wallet receipt, so it is a single-machine demo, not a pattern for real sellers.
 - `wallet.fetch` never pays above `maxPrice`. The vault's recipient list applies as well.
-- The demo requires POST and a loopback demo token. x402 helpers pay only a caller-pinned recipient, amount, and network.
+- The demo requires POST and a loopback demo token. The passport helper pays only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
 - Lane spend resets each UTC day.
 - Used keys are stored by hash, so a payment reads the same number of ledger entries however old the lane is. Old keys, pool leaves, and nullifiers can be archived after about a week without use. Stellar restores an archived entry before a transaction can read it, so a used key or nullifier never looks unused.
