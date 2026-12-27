@@ -12,7 +12,7 @@ No wallet yet? The dashboard starts with a demo wallet, so you can look around w
 
 | Page | What it does |
 | --- | --- |
-| Wallet | Balance, money spent in the last 24 hours, payments, and lanes. The big key is drawn from the fingerprint of the one-time key that signs next |
+| Wallet | Balance, money spent in the last 24 hours, payments, and lanes. The big key is drawn from the fingerprint of the one-time key that signs next. It changes after every payment, which we call the Enigma principle |
 | Try it | Pays an address or buys from an API, and writes the same thing as code |
 | Connect | Setup for AI agents, Node.js, sellers, and unit tests |
 | Rules | Edits limits and approved addresses, then gives you the command to run |
