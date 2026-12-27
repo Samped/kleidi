@@ -23,7 +23,7 @@ const origins = (process.env.KLEIDI_FETCH_ORIGINS ?? "")
 const MAX_BODY = 200_000;
 
 function failure(err: any) {
-  const body = { error: err.code ?? "UNKNOWN", message: err.message, hint: err.hint };
+  const body = { error: err.code ?? "UNKNOWN", message: err.message, hint: err.hint, requestId: err.requestId };
   return { content: [{ type: "text" as const, text: json(body) }], isError: true };
 }
 
