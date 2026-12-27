@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Pay from a Kleidi vault on Stellar testnet",
   "license": "MIT",
+  "homepage": "https://github.com/Samped/kleidi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samped/kleidi.git",
+    "directory": "packages/sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -22,8 +31,15 @@
   ],
   "dependencies": {
     "@kleidi/encoding": "0.1.0",
-    "@kleidi/passport": "0.1.0",
     "@kleidi/shared": "0.1.0",
     "@stellar/stellar-sdk": "17.5.0"
+  },
+  "peerDependencies": {
+    "@kleidi/passport": "0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@kleidi/passport": {
+      "optional": true
+    }
   }
 }

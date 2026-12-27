@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Local ML-DSA-65 signer for a Kleidi vault",
   "license": "MIT",
+  "homepage": "https://github.com/Samped/kleidi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samped/kleidi.git",
+    "directory": "packages/signer"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

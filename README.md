@@ -175,6 +175,7 @@ Contract work also needs Rust 1.92 or newer with the `wasm32v1-none` target, and
 | `npm run typecheck` | Checks types only |
 | `npm run test:contracts` | Tests the Rust contracts |
 | `npm run test:mcp`, `test:crash`, `test:lanes` | Tests agent tools, crash recovery, and parallel payments on testnet, using the wallet in `.secrets` |
+| `npm run test:packages` | Installs the built packages in an empty project, as a new user would. Run `npm run build` first |
 | `npm run build:vault` | Rebuilds the contract that `init` deploys. Run it after changing the vault |
 | `npm run build:site` | Builds the website and docs into `site/dist` |
 
@@ -212,4 +213,4 @@ Kleidi is a **testnet preview**, version 0.1.0.
 
 Kleidi is licensed under the [MIT License](LICENSE).
 
-Third-party packages keep their own licenses. The passport and private pool use `snarkjs`, `circomlib`, and `circomlibjs`, which are GPL-3.0. `@kleidi/sdk` currently installs the passport package, so include this in your license review.
+Third-party packages keep their own licenses. A normal install of `kleidi`, `@kleidi/sdk`, `@kleidi/mcp`, or `@kleidi/seller` contains no GPL packages, and `npm run test:packages` checks this. The optional passport and private pool packages use `snarkjs`, `circomlib`, and `circomlibjs`, which are GPL-3.0.

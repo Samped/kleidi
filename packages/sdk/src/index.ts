@@ -18,13 +18,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { depositIntentHash, openRpc, readTransfers, signatureScVal } from "@kleidi/encoding";
-import { provePassport, type PassportProof } from "@kleidi/passport";
 import { dataDir, projectRoot, resolveNetwork, sha256Hex } from "@kleidi/shared";
 import { KleidiError, mapContractError } from "./errors.ts";
 import { paidFetch, type PaidFetchOptions, type PayResult } from "./fetch.ts";
+import { provePassport, type PassportProof } from "./passport.ts";
 
 export { KleidiError, mapContractError, type KleidiErrorCode } from "./errors.ts";
 export type { PaidFetchOptions, PayResult } from "./fetch.ts";
+export type { PassportProof } from "./passport.ts";
 export { LocalKleidi, type LocalWalletOptions } from "./local.ts";
 export { LocalNetwork, usdc, xlm } from "@kleidi/shared";
 
@@ -402,6 +403,7 @@ export class Kleidi {
     return BigInt(scValToNative(sim.result.retval));
   }
 
+  /** Make a passport proof. Needs the optional @kleidi/passport package. */
   async prove(
     policy: string,
     binding: { provider: string; requestId: string },

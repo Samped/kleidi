@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Private pool notes and withdraw proofs for Kleidi",
   "license": "MIT",
+  "homepage": "https://github.com/Samped/kleidi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samped/kleidi.git",
+    "directory": "packages/pool"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "MCP server that lets an agent pay from a Kleidi vault",
   "license": "MIT",
+  "homepage": "https://github.com/Samped/kleidi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samped/kleidi.git",
+    "directory": "packages/mcp"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

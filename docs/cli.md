@@ -59,7 +59,7 @@ These need `owner.seed` in `.secrets`.
 | Command | What it does |
 | --- | --- |
 | `freeze-conflict` | A test that freezes your vault. It signs two different payments with the current key and shows both to the vault, which freezes itself. Undo it with `unfreeze` |
-| `prove <policy> <provider> <requestId>` | Makes a [passport](pool-and-passport.md) proof |
+| `prove <policy> <provider> <requestId>` | Makes a [passport](pool-and-passport.md) proof. Needs the optional `@kleidi/passport` package |
 
 ## Output
 

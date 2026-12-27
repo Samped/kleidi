@@ -24,7 +24,7 @@ agent / framework
 | `@kleidi/shared` | Network settings, payment claim format, file helpers |
 | `@kleidi/mcp` | Agent tools only |
 | `kleidi` CLI | Setup, signer control, payments, owner and guardian actions |
-| `@kleidi/passport` | Issuer tree, Groth16 prove, provider verify |
+| `@kleidi/passport` | Optional add-on: issuer tree, Groth16 prove, provider verify |
 
 ## The Enigma principle
 

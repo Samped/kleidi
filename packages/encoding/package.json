@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Payment and owner message encoding for the Kleidi vault",
   "license": "MIT",
+  "homepage": "https://github.com/Samped/kleidi#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samped/kleidi.git",
+    "directory": "packages/encoding"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

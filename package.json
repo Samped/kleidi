@@ -44,6 +44,7 @@
     "test:contracts": "cargo test --workspace --locked",
     "sync:pool": "tsx scripts/sync-pool-tree.mjs",
     "test:seller": "tsx packages/seller/test.mjs && tsx packages/seller/test-x402.mjs",
+    "test:packages": "node scripts/test-packages.mjs",
     "test:docs": "tsx scripts/test-docs.mjs",
     "build:vault": "stellar contract build --manifest-path contracts/vault/Cargo.toml --out-dir packages/cli/wasm"
   },
