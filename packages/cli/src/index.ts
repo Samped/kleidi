@@ -11,7 +11,7 @@ const HELP = `Setup
       --recovery-delay <seconds> wait before guardians can replace keys (default 15)
       --network <name>           testnet, futurenet, or standalone (default testnet)
       --rpc-url <url>            use your own RPC server
-      --token <contract>         token to pay with (default XLM)
+      --token <usdc | contract>  token to pay with (default XLM)
       --port <port>              signer port (default 8787)
       --no-start                 do not start the signer
   kleidi start | stop            run or stop the signer in the background
@@ -21,7 +21,7 @@ Payments (amounts are in stroops: 10000000 = 1 XLM)
   kleidi status
   kleidi check <to> <amount>
   kleidi pay <to> <amount> [requestId]
-  kleidi fetch <url> <maxPrice>
+  kleidi fetch <url> <maxPrice> [requestId]   (x402 or @kleidi/seller)
   kleidi receipt <requestId>
   kleidi recover-pending
   kleidi prove <policy> <provider> <requestId>
@@ -155,7 +155,7 @@ async function payment(cmd: string, args: string[]) {
   const [target, amount, requestId] = args;
   if (!target || !amount) throw new Error(`usage: kleidi ${cmd} <${cmd === "fetch" ? "url" : "to"}> <amount>`);
   if (cmd === "fetch") {
-    const res = await wallet.fetch(target, { maxPrice: BigInt(amount) });
+    const res = await wallet.fetch(target, { maxPrice: BigInt(amount), requestId });
     console.error(`status ${res.status}`);
     return console.log(await res.text());
   }
