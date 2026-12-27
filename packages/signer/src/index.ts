@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import {
+  depositIntentHash,
   intentHash,
   keyHash,
   networkIdFromPassphrase,
@@ -25,6 +26,7 @@ export type PendingPayment = {
   signedEntryXdr?: string;
   validUntilLedger?: number;
   txHash?: string;
+  commitmentHex?: string;
   status: "pending" | "submitted" | "confirmed" | "failed";
 };
 
@@ -179,6 +181,7 @@ export class KleidiSigner {
     amount: string;
     quotedPrice?: string;
     requestHash?: string;
+    commitmentHex?: string;
   }) {
     if (!input.requestId || input.requestId.length > 128) {
       const err: any = new Error("invalid requestId");
@@ -193,36 +196,56 @@ export class KleidiSigner {
       throw err;
     }
     const pending = this.pending(input.laneId);
-    if (pending && pending.requestId !== input.requestId && pending.status === "pending") {
+    if (pending && pending.requestId !== input.requestId) {
       const err: any = new Error("another payment is pending on this lane");
       err.code = "PENDING";
       throw err;
     }
-    if (
-      pending &&
-      pending.requestId === input.requestId &&
-      (pending.intentHash !==
-        intentHash({
+    const intent = input.commitmentHex
+      ? depositIntentHash({
+          pool: input.to,
+          vault: this.cfg.vaultAddress,
+          commitment: Buffer.from(input.commitmentHex, "hex"),
+        })
+      : intentHash({
           token: input.token,
           from: this.cfg.vaultAddress,
           to: input.to,
           amount: BigInt(input.amount),
-        }).toString("hex") ||
-        pending.step !== input.step)
+        });
+    if (
+      pending &&
+      pending.requestId === input.requestId &&
+      (pending.intentHash !== intent.toString("hex") || pending.step !== input.step)
     ) {
       const err: any = new Error("pending requestId cannot change intent or step");
       err.code = "PENDING";
       throw err;
     }
 
+    // Only one payment can succeed per lane step, so signing again at the same step is safe.
+    // At a new step, the earlier attempt may be what used up the old one. Sign again only when
+    // another confirmed payment is known to have used it.
+    const prior = records[input.requestId];
+    if (prior && (prior.laneId !== input.laneId || prior.step !== input.step)) {
+      const usedByOther = Object.values(records).some(
+        (rec) =>
+          rec.requestId !== input.requestId &&
+          rec.laneId === prior.laneId &&
+          rec.step === prior.step &&
+          rec.status === "confirmed",
+      );
+      if (!usedByOther) {
+        const err: any = new Error(
+          "an earlier attempt for this requestId may have been paid; check the vault history before using a new requestId",
+        );
+        err.code = "PENDING";
+        throw err;
+      }
+    }
+
     const current = this.derive(input.laneId, input.step);
     const next = this.derive(input.laneId, input.step + 1);
-    const intent = intentHash({
-      token: input.token,
-      from: this.cfg.vaultAddress,
-      to: input.to,
-      amount: BigInt(input.amount),
-    });
     const nextHash = keyHash(next.publicKey);
     const payload = Buffer.from(input.signaturePayloadHex, "hex");
     const message = paymentMessage({
@@ -249,6 +272,7 @@ export class KleidiSigner {
       amount: input.amount,
       quotedPrice: input.quotedPrice ?? input.amount,
       requestHash: input.requestHash ?? sha256Hex(input.requestId),
+      commitmentHex: input.commitmentHex,
       status: "pending",
     };
     records[input.requestId] = record;
@@ -279,15 +303,34 @@ export class KleidiSigner {
   }
 
   mark(requestId: string, status: PendingPayment["status"], txHash?: string) {
+    const allowed: PendingPayment["status"][] = ["pending", "submitted", "confirmed", "failed"];
+    if (!allowed.includes(status)) {
+      const err: any = new Error("invalid receipt status");
+      err.code = "BAD_REQUEST";
+      throw err;
+    }
     const records = this.records();
     const rec = records[requestId];
     if (!rec) return;
+    if (rec.status === "confirmed" && status !== "confirmed") {
+      const err: any = new Error("confirmed receipt cannot change status");
+      err.code = "BAD_REQUEST";
+      throw err;
+    }
+    if (status === "confirmed") {
+      if (!txHash || !/^[0-9a-fA-F]{64}$/.test(txHash)) {
+        const err: any = new Error("confirmed receipt requires a transaction hash");
+        err.code = "BAD_REQUEST";
+        throw err;
+      }
+    }
     rec.status = status;
     if (txHash) rec.txHash = txHash;
     records[requestId] = rec;
     this.saveRecords(records);
-    if (status === "confirmed" || status === "failed") this.savePending(null, rec.laneId);
-    else this.savePending(rec, rec.laneId);
+    if (status === "confirmed" || status === "failed") {
+      if (this.pending(rec.laneId)?.requestId === requestId) this.savePending(null, rec.laneId);
+    } else this.savePending(rec, rec.laneId);
   }
 }
 
