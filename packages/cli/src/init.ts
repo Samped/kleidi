@@ -17,7 +17,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { keyHash } from "@kleidi/encoding";
-import { atomicWrite, dataDir, projectRoot } from "@kleidi/shared";
+import { atomicWrite, dataDir, projectRoot, tokenAddress } from "@kleidi/shared";
 import { Kleidi } from "@kleidi/sdk";
 import { KleidiSigner, ensureToken } from "@kleidi/signer";
 import { address, connect, fund, send } from "./chain.ts";
@@ -57,6 +57,11 @@ export async function init(opts: InitOptions) {
   }
   for (const recipient of opts.recipients) Address.fromString(recipient);
   const chain = connect(opts);
+  if (opts.token) {
+    Address.fromString(tokenAddress(opts.token, chain.network.name));
+    // A new test account cannot hold other tokens until it adds a trustline.
+    if (!opts.recipients.length) throw new Error("--token also needs --recipient, an address that can receive it");
+  }
   mkdirSync(secrets, { recursive: true, mode: 0o700 });
 
   const account = (name: string) => {
@@ -86,7 +91,7 @@ export async function init(opts: InitOptions) {
   await Promise.all(accounts.map((item) => fund(chain, item.publicKey())));
 
   opts.log("Deploying the vault");
-  const token = opts.token ?? Asset.native().contractId(chain.network.passphrase as Networks);
+  const token = opts.token ? tokenAddress(opts.token, chain.network.name) : Asset.native().contractId(chain.network.passphrase as Networks);
   const wasm = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../wasm/kleidi_vault.wasm"));
   await send(chain, feePayer, Operation.uploadContractWasm({ wasm }));
   const salt = randomBytes(32);
