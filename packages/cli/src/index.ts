@@ -26,6 +26,8 @@ function config() {
     feePayerSecret,
     recipients: state.recipients ?? [state.recipient],
     passportAgentId: state.passportAgentId ?? "demo-approved",
+    poolAddress: state.poolAddress,
+    passportAddress: state.passportAddress,
   };
 }
 
@@ -71,6 +73,28 @@ async function main() {
     const { conflictFreeze } = await import("../../../scripts/demo-ops.mjs");
     return print(await conflictFreeze());
   }
+  if (cmd === "freeze") {
+    const { ownerFreeze } = await import("../../../scripts/demo-ops.mjs");
+    return print(await ownerFreeze());
+  }
+  if (cmd === "unfreeze") {
+    const { ownerUnfreeze } = await import("../../../scripts/demo-ops.mjs");
+    return print(await ownerUnfreeze());
+  }
+  if (cmd === "cancel-recovery") {
+    const { cancelRecovery } = await import("../../../scripts/demo-ops.mjs");
+    return print(await cancelRecovery());
+  }
+  if (cmd === "set-policy") {
+    const [maxPayment, dailyLimit, ...recipients] = args;
+    if (!maxPayment || !dailyLimit || !recipients.length) {
+      throw new Error("usage: kleidi set-policy <maxPayment> <dailyLimit> <recipient...>");
+    }
+    const { setPolicy } = await import("../../../scripts/demo-ops.mjs");
+    return print(
+      await setPolicy({ maxPayment: BigInt(maxPayment), dailyLimit: BigInt(dailyLimit), recipients }),
+    );
+  }
   console.log(`kleidi status
 kleidi check <to> <amount>
 kleidi pay <to> <amount> [requestId]
@@ -80,6 +104,11 @@ kleidi prove <policy> <provider> <requestId>
 kleidi add-lane [laneId]
 kleidi freeze-conflict
 kleidi recover
+kleidi cancel-recovery
+kleidi freeze
+kleidi unfreeze
+kleidi set-policy <maxPayment> <dailyLimit> <recipient...>
+  (replaces the whole recipient list; include the pool address to keep deposits)
 
 Owner and guardian actions are separate from agent tools.
 Policy, recovery, and key export are not available through the agent interface.`);
