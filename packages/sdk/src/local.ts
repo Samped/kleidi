@@ -28,6 +28,7 @@ type LocalReceipt = {
   status: "confirmed";
   txHash: string;
   chainVerified: true;
+  purchase?: string;
 };
 
 export class LocalKleidi {
@@ -80,7 +81,13 @@ export class LocalKleidi {
     return { ok: true, status };
   }
 
-  async pay(opts: { to: string; amount: bigint; requestId?: string }): Promise<PayResult> {
+  async pay(opts: {
+    to: string;
+    amount: bigint;
+    requestId?: string;
+    /** Used by fetch to collect a purchase later. */
+    purchase?: string;
+  }): Promise<PayResult> {
     const requestId = opts.requestId ?? randomUUID();
     await this.check(opts);
     if (this.receipts.has(requestId)) throw new KleidiError("ALREADY_PAID", "requestId already paid");
@@ -100,6 +107,7 @@ export class LocalKleidi {
       status: "confirmed",
       txHash: hash,
       chainVerified: true,
+      purchase: opts.purchase,
     });
     return { hash, requestId, laneId: 0, stepBefore: this.step++, payer };
   }
@@ -114,6 +122,13 @@ export class LocalKleidi {
         network: "local",
         token: LOCAL_TOKEN,
         pay: (payment) => this.pay(payment),
+        paidPurchase: async (requestId) => {
+          const rec = this.receipts.get(requestId);
+          return rec?.purchase
+            ? { purchase: rec.purchase, hash: rec.txHash, payer: this.account.publicKey() }
+            : null;
+        },
+        retryMs: [50, 100, 200],
         sign: (_payer, message) => Buffer.from(this.account.sign(message)).toString("base64"),
       },
       url,
