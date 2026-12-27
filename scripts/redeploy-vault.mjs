@@ -71,7 +71,7 @@ function sideKey(name) {
 function rotateSideKey(name) {
   const path = join(secrets, name);
   if (existsSync(path)) {
-    renameSync(path, `${path}.prev`);
+    renameSync(path, `${path}.prev-${stamp}`);
   }
   writeFileSync(path, randomBytes(32).toString("hex"), { mode: 0o600 });
 }
@@ -200,6 +200,8 @@ const wallet = {
   salt,
   wasmHash,
   previousVaultAddress: oldWallet.vaultAddress,
+  // The passport contract does not depend on the vault.
+  ...(oldWallet.passportAddress ? { passportAddress: oldWallet.passportAddress } : {}),
 };
 writeFileSync(oldWalletPath, JSON.stringify(wallet, null, 2), { mode: 0o600 });
 console.log(vaultAddress);
