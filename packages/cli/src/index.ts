@@ -1,23 +1,23 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Kleidi } from "../../sdk/src/index.ts";
+import { join } from "node:path";
+import { Kleidi } from "@kleidi/sdk";
+import { dataDir, projectRoot } from "@kleidi/shared";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const secrets = dataDir(projectRoot());
 
 function loadJson(path: string) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
 function config() {
-  const statePath = join(root, ".secrets", "wallet.json");
+  const statePath = join(secrets, "wallet.json");
   if (!existsSync(statePath)) {
     throw new Error("missing .secrets/wallet.json; run scripts/deploy-vault.mjs first");
   }
   const state = loadJson(statePath);
-  const feePayerSecret = readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim();
-  const signerToken = readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim();
+  const feePayerSecret = readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim();
+  const signerToken = readFileSync(join(secrets, "signer.token"), "utf8").trim();
   return {
     vaultAddress: state.vaultAddress,
     token: state.token,
@@ -62,27 +62,27 @@ async function main() {
     return print(await wallet.prove(policy, { provider, requestId }));
   }
   if (cmd === "add-lane") {
-    const { addLane } = await import("../../../scripts/demo-ops.mjs");
+    const { addLane } = await import("./ops.mjs");
     return print(await addLane(Number(args[0] ?? 1)));
   }
   if (cmd === "recover") {
-    const { guardianRecover } = await import("../../../scripts/demo-ops.mjs");
+    const { guardianRecover } = await import("./ops.mjs");
     return print(await guardianRecover());
   }
   if (cmd === "freeze-conflict") {
-    const { conflictFreeze } = await import("../../../scripts/demo-ops.mjs");
+    const { conflictFreeze } = await import("./ops.mjs");
     return print(await conflictFreeze());
   }
   if (cmd === "freeze") {
-    const { ownerFreeze } = await import("../../../scripts/demo-ops.mjs");
+    const { ownerFreeze } = await import("./ops.mjs");
     return print(await ownerFreeze());
   }
   if (cmd === "unfreeze") {
-    const { ownerUnfreeze } = await import("../../../scripts/demo-ops.mjs");
+    const { ownerUnfreeze } = await import("./ops.mjs");
     return print(await ownerUnfreeze());
   }
   if (cmd === "cancel-recovery") {
-    const { cancelRecovery } = await import("../../../scripts/demo-ops.mjs");
+    const { cancelRecovery } = await import("./ops.mjs");
     return print(await cancelRecovery());
   }
   if (cmd === "set-policy") {
@@ -90,7 +90,7 @@ async function main() {
     if (!maxPayment || !dailyLimit || !recipients.length) {
       throw new Error("usage: kleidi set-policy <maxPayment> <dailyLimit> <recipient...>");
     }
-    const { setPolicy } = await import("../../../scripts/demo-ops.mjs");
+    const { setPolicy } = await import("./ops.mjs");
     return print(
       await setPolicy({ maxPayment: BigInt(maxPayment), dailyLimit: BigInt(dailyLimit), recipients }),
     );
