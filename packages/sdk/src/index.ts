@@ -2,7 +2,6 @@ import {
   Address,
   BASE_FEE,
   Keypair,
-  Networks,
   Operation,
   TransactionBuilder,
   authorizeEntry,
@@ -12,24 +11,36 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
-import { depositIntentHash, signatureScVal } from "@kleidi/encoding";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { depositIntentHash, openRpc, readTransfers, signatureScVal } from "@kleidi/encoding";
 import { provePassport, type PassportProof } from "@kleidi/passport";
-import { sha256Hex } from "@kleidi/shared";
+import { dataDir, projectRoot, resolveNetwork, sha256Hex } from "@kleidi/shared";
 import { KleidiError, mapContractError } from "./errors.ts";
+import { paidFetch, type PaidFetchOptions, type PayResult } from "./fetch.ts";
 
-export { KleidiError } from "./errors.ts";
+export { KleidiError, mapContractError, type KleidiErrorCode } from "./errors.ts";
+export type { PaidFetchOptions, PayResult } from "./fetch.ts";
+export { LocalKleidi, type LocalWalletOptions } from "./local.ts";
+export { LocalNetwork, xlm } from "@kleidi/shared";
 
 export type KleidiConfig = {
-  network?: "testnet";
+  /** "testnet" (default), "futurenet", or "standalone". */
+  network?: string;
   rpcUrl?: string;
   vaultAddress: string;
   token: string;
   signerUrl: string;
   signerToken: string;
   feePayerSecret: string;
+  /** Fee accounts for other lanes. Lanes that share one cannot pay at the same time. */
+  laneFeePayerSecrets?: Record<number, string>;
   recipients?: string[];
   passportAgentId?: string;
   poolAddress?: string;
+  /** Fixed pool deposit in stroops. */
+  poolDenomination?: string;
   passportAddress?: string;
 };
 
@@ -44,23 +55,42 @@ type SentPayment = {
 // Matches the 120 second transaction timeout, so an unconfirmed payment expires quickly.
 const TX_TIMEOUT_SECONDS = 120;
 const AUTH_VALID_LEDGERS = 30;
+const MAX_LANES = 8;
 
 export class Kleidi {
   private server: rpc.Server;
   private feePayer: Keypair;
-  private passphrase = Networks.TESTNET;
+  private laneFeePayers: Record<number, Keypair> = {};
+  private network: ReturnType<typeof resolveNetwork>;
+  private passphrase: string;
+  /** Work queued in this process, by lane and by fee account. */
+  private queues = new Map<string, Promise<unknown>>();
+  private laneLoad: number[] = [];
+  private laneIds: number[] = [];
+  private lastPick: number[] = [];
+  private picks = 0;
 
   constructor(private cfg: KleidiConfig) {
-    this.server = new rpc.Server(cfg.rpcUrl ?? "https://soroban-testnet.stellar.org");
+    this.network = resolveNetwork(cfg);
+    this.passphrase = this.network.passphrase;
+    this.server = openRpc(this.network);
     this.feePayer = Keypair.fromSecret(cfg.feePayerSecret);
+    for (const [laneId, secret] of Object.entries(cfg.laneFeePayerSecrets ?? {})) {
+      this.laneFeePayers[Number(laneId)] = Keypair.fromSecret(secret);
+    }
   }
 
-  private async feeAccount() {
+  private feePayerFor(laneId: number): Keypair {
+    return this.laneFeePayers[laneId] ?? this.feePayer;
+  }
+
+  private async feeAccount(feePayer = this.feePayer) {
     let last: unknown;
     for (let i = 0; i < 5; i++) {
       try {
-        return await this.server.getAccount(this.feePayer.publicKey());
+        return await this.server.getAccount(feePayer.publicKey());
       } catch (err) {
+        if ((err as { code?: string }).code === "RPC_UNAVAILABLE") throw err;
         last = err;
         await new Promise((r) => setTimeout(r, 500 * (i + 1)));
       }
@@ -73,14 +103,131 @@ export class Kleidi {
   }
 
   /**
+   * Open the wallet made by `npx kleidi init`. Looks in KLEIDI_HOME or the current folder.
+   * Options override the saved settings.
+   */
+  static async load(overrides: Partial<KleidiConfig> = {}) {
+    const secrets = dataDir(projectRoot());
+    const path = join(secrets, "wallet.json");
+    if (!existsSync(path)) throw new KleidiError("NOT_SET_UP", `no wallet found at ${path}`);
+    const state = JSON.parse(readFileSync(path, "utf8"));
+    const secret = (name: string) => readFileSync(join(secrets, name), "utf8").trim();
+    const laneFeePayerSecrets: Record<number, string> = {};
+    for (let laneId = 1; laneId < MAX_LANES; laneId++) {
+      const name = `fee-payer-${laneId}.secret`;
+      if (existsSync(join(secrets, name))) laneFeePayerSecrets[laneId] = secret(name);
+    }
+    return new Kleidi({
+      network: state.network,
+      rpcUrl: state.rpcUrl,
+      vaultAddress: state.vaultAddress,
+      token: state.token,
+      signerUrl: state.signerUrl ?? "http://127.0.0.1:8787",
+      signerToken: secret("signer.token"),
+      feePayerSecret: secret("fee-payer.secret"),
+      laneFeePayerSecrets,
+      recipients: state.recipients ?? [state.recipient],
+      passportAgentId: state.passportAgentId ?? "demo-approved",
+      poolAddress: state.poolAddress,
+      poolDenomination: state.poolDenomination,
+      passportAddress: state.passportAddress,
+      ...overrides,
+    });
+  }
+
+  /** Run tasks with the same key one after another. */
+  private queue<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.queues.get(key) ?? Promise.resolve()).then(task);
+    this.queues.set(
+      key,
+      run.catch(() => undefined),
+    );
+    return run;
+  }
+
+  private async existingLanes(): Promise<number[]> {
+    if (this.laneIds.length) return this.laneIds;
+    const found = await Promise.all(
+      Array.from({ length: MAX_LANES }, async (_, laneId) => {
+        try {
+          await this.lane(laneId);
+          return laneId;
+        } catch (err) {
+          if (err instanceof KleidiError && err.code === "BAD_LANE") return -1;
+          throw err;
+        }
+      }),
+    );
+    this.laneIds = found.filter((laneId) => laneId >= 0);
+    return this.laneIds;
+  }
+
+  /** Pick the least busy lane with enough budget left today. */
+  private async chooseLane(amount: bigint): Promise<number> {
+    const ids = await this.existingLanes();
+    if (ids.length === 1) return ids[0]!;
+    const [{ pendingAll }, lanes] = await Promise.all([
+      this.signer("/pending"),
+      Promise.all(ids.map(async (laneId) => ({ laneId, state: await this.lane(laneId) }))),
+    ]);
+    const today = Math.floor(Date.now() / 86_400_000);
+    const usable = lanes.filter(({ state }) => {
+      const spent = Number(state.spent_day) === today ? BigInt(state.spent) : 0n;
+      return spent + amount <= BigInt(state.budget);
+    });
+    if (!usable.length) throw new KleidiError("LIMIT_EXCEEDED", "no lane has enough budget left today");
+    const load = (laneId: number) =>
+      (this.laneLoad[laneId] ?? 0) ||
+      // Held by another process or an unfinished payment.
+      (pendingAll.some((rec: SentPayment) => rec.laneId === laneId) ? 1 : 0);
+    const picked = (laneId: number) => this.lastPick[laneId] ?? 0;
+    // Equal lanes take turns, so payments started together spread out.
+    const [best] = usable
+      .map(({ laneId }) => laneId)
+      .sort((a, b) => load(a) - load(b) || picked(a) - picked(b) || a - b);
+    this.lastPick[best!] = ++this.picks;
+    return best!;
+  }
+
+  /** Hold a lane and its fee account while a payment runs. */
+  private async onLane<T>(laneId: number, task: () => Promise<T>): Promise<T> {
+    this.laneLoad[laneId] = (this.laneLoad[laneId] ?? 0) + 1;
+    try {
+      const feeAccount = this.feePayerFor(laneId).publicKey();
+      return await this.queue(`lane:${laneId}`, () => this.queue(`fee:${feeAccount}`, task));
+    } finally {
+      this.laneLoad[laneId]! -= 1;
+    }
+  }
+
+  /** Fetch a URL and pay for it if the seller asks. See @kleidi/seller. */
+  fetch(url: string, opts: PaidFetchOptions): Promise<Response> {
+    return paidFetch(
+      {
+        network: this.network.name,
+        token: this.cfg.token,
+        pay: (payment) => this.pay(payment),
+        sign: (payer, message) => {
+          const all = [this.feePayer, ...Object.values(this.laneFeePayers)];
+          const account = all.find((item) => item.publicKey() === payer)!;
+          return Buffer.from(account.sign(message)).toString("base64");
+        },
+      },
+      url,
+      opts,
+    );
+  }
+
+  /**
    * Record the hash, send, and wait. A payment is marked failed only when it
    * definitely did not happen. An unknown outcome stays "submitted".
    */
   private async broadcast(
     requestId: string,
     tx: { sign: (kp: Keypair) => void; hash: () => Uint8Array },
+    feePayer = this.feePayer,
   ): Promise<string> {
-    tx.sign(this.feePayer);
+    tx.sign(feePayer);
     const hash = Buffer.from(tx.hash()).toString("hex");
     await this.signer("/mark", { requestId, status: "submitted", txHash: hash });
     let last = "UNKNOWN";
@@ -144,7 +291,7 @@ export class Kleidi {
       }
       const state = await this.settle(rec);
       if (state === "confirmed" && rec.requestId === requestId) {
-        throw new KleidiError("PENDING", "requestId already paid");
+        throw new KleidiError("ALREADY_PAID", "requestId already paid");
       }
       if (state === "live") {
         throw new KleidiError("PENDING", `payment ${rec.txHash} is still in flight; retry in a few minutes`);
@@ -160,6 +307,8 @@ export class Kleidi {
         "content-type": "application/json",
       },
       body: body ? JSON.stringify(body) : undefined,
+    }).catch(() => {
+      throw new KleidiError("SIGNER_OFFLINE", `no signer is answering at ${this.cfg.signerUrl}`);
     });
     const data = await res.json();
     if (!res.ok) {
@@ -235,31 +384,41 @@ export class Kleidi {
     const status = await this.status();
     if (status.frozen) throw new KleidiError("FROZEN", "vault is frozen");
     if (opts.amount <= 0n || opts.amount > BigInt(status.max_payment)) {
-      throw new KleidiError("LIMIT_EXCEEDED", "amount exceeds max_payment");
+      throw new KleidiError("LIMIT_EXCEEDED", `amount must be from 1 to ${status.max_payment}`);
     }
     if (this.cfg.recipients && !this.cfg.recipients.includes(opts.to)) {
       throw new KleidiError("RECIPIENT_NOT_ALLOWED", "recipient is not on the vault allow list");
     }
+    if (opts.amount > BigInt(status.balance)) {
+      throw new KleidiError("INSUFFICIENT_BALANCE", `the vault holds only ${status.balance}`);
+    }
     return { ok: true, status };
   }
 
+  /**
+   * Pay an approved recipient. Pass a requestId of your own when you may retry:
+   * the same requestId is never paid twice. The least busy lane is used by default.
+   */
   async pay(opts: {
     to: string;
+    /** Amount in stroops. Use xlm("0.1") for XLM. */
     amount: bigint;
-    requestId: string;
+    requestId?: string;
     laneId?: number;
     quotedPrice?: bigint;
     requestBody?: string;
-  }) {
-    const existing = await this.receipt(opts.requestId);
+  }): Promise<PayResult> {
+    const requestId = opts.requestId ?? randomUUID();
+    const existing = await this.receipt(requestId);
     if (existing?.status === "confirmed") {
-      throw new KleidiError("PENDING", "requestId already paid");
+      throw new KleidiError("ALREADY_PAID", "requestId already paid");
     }
     await this.check(opts);
     if (this.cfg.poolAddress && opts.to === this.cfg.poolAddress) {
       throw new KleidiError("RECIPIENT_NOT_ALLOWED", "pool deposits must use depositPool");
     }
-    const laneId = opts.laneId ?? 0;
+    // A retry must stay on its first lane, or the signer cannot rule out a double payment.
+    const laneId = opts.laneId ?? existing?.laneId ?? (await this.chooseLane(opts.amount));
     const call = {
       contract: this.cfg.token,
       function: "transfer",
@@ -270,11 +429,11 @@ export class Kleidi {
       ],
     };
     return this.authorizeAndSend(call, laneId, existing, {
-      requestId: opts.requestId,
+      requestId,
       to: opts.to,
       amount: opts.amount.toString(),
       quotedPrice: (opts.quotedPrice ?? opts.amount).toString(),
-      requestHash: sha256Hex(opts.requestBody ?? opts.requestId),
+      requestHash: sha256Hex(opts.requestBody ?? requestId),
     });
   }
 
@@ -284,12 +443,25 @@ export class Kleidi {
     existing: SentPayment | null,
     payment: { requestId: string; to: string; amount: string; [field: string]: string },
     expectedIntentHex?: string,
-  ) {
+  ): Promise<PayResult> {
+    return this.onLane(laneId, () =>
+      this.authorizeAndSendNow(call, laneId, existing, payment, expectedIntentHex),
+    );
+  }
+
+  private async authorizeAndSendNow(
+    call: { contract: string; function: string; args: xdr.ScVal[] },
+    laneId: number,
+    existing: SentPayment | null,
+    payment: { requestId: string; to: string; amount: string; [field: string]: string },
+    expectedIntentHex?: string,
+  ): Promise<PayResult> {
     const { requestId } = payment;
+    const feePayer = this.feePayerFor(laneId);
     await this.settleLane(laneId, requestId, existing);
     const step = Number((await this.lane(laneId)).step);
     const build = async (auth?: xdr.SorobanAuthorizationEntry[]) =>
-      new TransactionBuilder(await this.feeAccount(), {
+      new TransactionBuilder(await this.feeAccount(feePayer), {
         fee: BASE_FEE,
         networkPassphrase: this.passphrase,
       })
@@ -348,19 +520,19 @@ export class Kleidi {
       throw mapContractError(JSON.stringify(enforced));
     }
     const tx = rpc.assembleTransaction(signedTx, enforced).build();
-    const hash = await this.broadcast(requestId, tx);
-    return { hash, stepBefore: step };
+    const hash = await this.broadcast(requestId, tx, feePayer);
+    return { hash, requestId, laneId, stepBefore: step, payer: feePayer.publicKey() };
   }
 
   async depositPool(opts: { commitment: string; requestId: string; laneId?: number }) {
     if (!this.cfg.poolAddress) throw new KleidiError("UNKNOWN", "wallet has no pool address");
     const existing = await this.receipt(opts.requestId);
     if (existing?.status === "confirmed") {
-      throw new KleidiError("PENDING", "requestId already paid");
+      throw new KleidiError("ALREADY_PAID", "requestId already paid");
     }
-    const amount = 1_000_000n;
+    const amount = BigInt(this.cfg.poolDenomination ?? 1_000_000);
     await this.check({ to: this.cfg.poolAddress, amount, laneId: opts.laneId });
-    const laneId = opts.laneId ?? 0;
+    const laneId = opts.laneId ?? existing?.laneId ?? (await this.chooseLane(amount));
     const commitment = Buffer.from(opts.commitment.replace(/^0x/, ""), "hex");
     if (commitment.length !== 32) throw new KleidiError("UNKNOWN", "commitment must be 32 bytes");
 
@@ -399,22 +571,13 @@ export class Kleidi {
         continue;
       }
       if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) return false;
-      const events = tx.events?.contractEventsXdr ?? [];
-      for (const group of events) {
-        for (const event of group) {
-          const body = event.body.v0;
-          const topics = body.topics ?? [];
-          if (topics.length < 3) continue;
-          const name = String(scValToNative(topics[0]!));
-          if (name !== "transfer") continue;
-          const from = String(scValToNative(topics[1]!));
-          const dest = String(scValToNative(topics[2]!));
-          const raw = scValToNative(body.data);
-          const paid = BigInt(typeof raw === "object" && raw && "amount" in raw ? raw.amount : raw);
-          if (from === this.cfg.vaultAddress && dest === to && paid >= amount) return true;
-        }
-      }
-      return false;
+      return readTransfers(tx.events.contractEventsXdr).some(
+        (item) =>
+          item.token === this.cfg.token &&
+          item.from === this.cfg.vaultAddress &&
+          item.to === to &&
+          item.amount >= amount,
+      );
     }
     return false;
   }
@@ -516,6 +679,7 @@ export class Kleidi {
 
   private async resubmit(pending: {
     requestId: string;
+    laneId: number;
     to: string;
     amount: string;
     signedEntryXdr: string;
@@ -545,7 +709,8 @@ export class Kleidi {
           ],
           auth,
         };
-    const tx = new TransactionBuilder(await this.feeAccount(), {
+    const feePayer = this.feePayerFor(pending.laneId);
+    const tx = new TransactionBuilder(await this.feeAccount(feePayer), {
       fee: BASE_FEE,
       networkPassphrase: this.passphrase,
     })
@@ -554,7 +719,7 @@ export class Kleidi {
       .build();
     const enforced = await this.server.simulateTransaction(tx, undefined, "enforce");
     if (!rpc.Api.isSimulationSuccess(enforced)) return null;
-    return this.broadcast(pending.requestId, rpc.assembleTransaction(tx, enforced).build());
+    return this.broadcast(pending.requestId, rpc.assembleTransaction(tx, enforced).build(), feePayer);
   }
 }
 
