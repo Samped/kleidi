@@ -17,6 +17,8 @@ function wallet() {
     signerToken: readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim(),
     feePayerSecret: readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim(),
     recipients: state.recipients ?? [state.recipient],
+    poolAddress: state.poolAddress,
+    passportAddress: state.passportAddress,
   });
 }
 
