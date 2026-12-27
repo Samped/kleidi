@@ -23,7 +23,7 @@ async function copy(text) {
 }
 
 // ---------- the rules, to play with ----------
-// The same four checks the contract makes. Amounts are in tenths of a USDC.
+// The checks the contract makes, simplified. Amounts are in tenths of a USDC.
 
 const fingerprint = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
 const ONE = 50;
@@ -35,10 +35,10 @@ $("key").append(key);
 
 const moves = [
   { label: "Buy a forecast, 0.1", to: "weather-api", amount: 1 },
+  { label: "Steal the last key", to: "weather-api", amount: 1, stolen: true },
   { label: "Order images, 4", to: "image-studio", amount: 40 },
   { label: "Pay a stranger, 1", to: "stranger", amount: 10 },
   { label: "Spend 50 at once", to: "image-studio", amount: 500 },
-  { label: "Reuse the last key", to: "weather-api", amount: 1, stolen: true },
 ];
 
 function draw() {
@@ -51,15 +51,15 @@ function reset() {
   state = { spent: 0, key: 1 };
   key.cut(fingerprint());
   for (const gate of $("gates").children) gate.className = "";
-  $("verdict").textContent = "Pick a payment above. Nothing real is spent here.";
+  $("verdict").textContent = "Buy something first, then steal the key it used. Nothing real is spent here.";
   draw();
 }
 
 function judge(move) {
-  if (!["weather-api", "image-studio"].includes(move.to)) return [0, `Stopped. ${move.to} is not on the approved list, so no money moved.`];
-  if (move.amount > ONE) return [1, `Stopped. ${money(move.amount)} USDC is over the limit for one payment.`];
-  if (state.spent + move.amount > DAY) return [2, `Stopped. That would go over ${money(DAY)} USDC in 24 hours.`];
-  if (move.stolen) return [3, state.key === 1 ? "Stopped. No key has been used yet, and a made-up one won’t work." : `Stopped. Key ${state.key - 1} already signed a payment and never works again.`];
+  if (move.stolen) return [0, state.key === 1 ? "Stopped. No key has been used yet, and a made-up one won’t work." : `Stopped. You have key ${state.key - 1}, but it already signed a payment and never works again.`];
+  if (!["weather-api", "image-studio"].includes(move.to)) return [1, `Stopped. ${move.to} is not on the approved list, so no money moved.`];
+  if (move.amount > ONE) return [2, `Stopped. ${money(move.amount)} USDC is over the limit for one payment.`];
+  if (state.spent + move.amount > DAY) return [3, `Stopped. That would go over ${money(DAY)} USDC in 24 hours.`];
   return [4, `Paid ${money(move.amount)} USDC to ${move.to}. Key ${state.key} is used up and a new one is ready.`];
 }
 
@@ -95,6 +95,10 @@ for (const move of moves) {
 }
 $("reset").addEventListener("click", reset);
 reset();
+
+for (const [id, print] of [["k-used", "9c2f70d1b84e3a65"], ["k-now", "4be7a1903cf582d6"], ["k-next", "d15830e6fa94c27b"]]) {
+  $(id).append(keySvg(print.repeat(4)));
+}
 
 // ---------- code ----------
 
