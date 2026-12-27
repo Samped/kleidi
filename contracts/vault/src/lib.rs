@@ -132,7 +132,7 @@ pub enum DataKey {
     RecoveryNonce,
     RecoveryDelay,
     Lane(u32),
-    OldKey(u32, u64),
+    OldKey(u32, BytesN<32>),
     LaneCount,
     Pool,
     PoolDenomination,
@@ -150,17 +150,19 @@ fn bump_persistent(env: &Env, key: &DataKey) {
         .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND);
 }
 
-fn bump_old_keys(env: &Env) {
-    for lane_id in 0..MAX_LANES {
-        if let Ok(lane) = get_lane(env, lane_id) {
-            for step in 0..lane.step {
-                let key = DataKey::OldKey(lane_id, step);
-                if env.storage().persistent().has(&key) {
-                    bump_persistent(env, &key);
-                }
-            }
-        }
-    }
+/// Record a used key by its hash, so checking a key costs one read no matter how many
+/// payments the lane has made.
+fn retire_key(env: &Env, lane_id: u32, lane: &LaneState) {
+    let key = DataKey::OldKey(lane_id, lane.key_hash.clone());
+    env.storage().persistent().set(&key, &lane.step);
+    bump_persistent(env, &key);
+}
+
+/// The step an old key was used at, if this lane ever used it.
+fn old_key_step(env: &Env, lane_id: u32, hash: &BytesN<32>) -> Option<u64> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::OldKey(lane_id, hash.clone()))
 }
 
 fn existing_lane_ids(env: &Env) -> Vec<u32> {
@@ -186,12 +188,10 @@ fn install_recovery_keys(env: &Env, hashes: &Vec<BytesN<32>>) -> Result<(), Erro
     for (idx, lane_id) in lane_ids.iter().enumerate() {
         let new_hash = hashes.get(idx as u32).ok_or(Error::BadLane)?;
         let mut lane = get_lane(env, lane_id)?;
-        if new_hash == lane.key_hash || known_key(env, lane_id, &new_hash) {
+        if known_key(env, lane_id, &lane, &new_hash) {
             return Err(Error::BadNextKey);
         }
-        let old_key = DataKey::OldKey(lane_id, lane.step);
-        env.storage().persistent().set(&old_key, &lane.key_hash);
-        bump_persistent(env, &old_key);
+        retire_key(env, lane_id, &lane);
         lane.key_hash = new_hash;
         lane.step += 1;
         put_lane(env, lane_id, &lane);
@@ -350,20 +350,8 @@ fn verify_guardian_set(
     Ok(())
 }
 
-fn known_key(env: &Env, lane_id: u32, hash: &BytesN<32>) -> bool {
-    let lane = get_lane(env, lane_id).unwrap();
-    if lane.key_hash == *hash {
-        return true;
-    }
-    for step in 0..lane.step {
-        let key = DataKey::OldKey(lane_id, step);
-        if let Some(old) = env.storage().persistent().get::<_, BytesN<32>>(&key) {
-            if old == *hash {
-                return true;
-            }
-        }
-    }
-    false
+fn known_key(env: &Env, lane_id: u32, lane: &LaneState, hash: &BytesN<32>) -> bool {
+    lane.key_hash == *hash || old_key_step(env, lane_id, hash).is_some()
 }
 
 fn contract_context(context: &Context) -> Result<soroban_sdk::auth::ContractContext, Error> {
@@ -651,18 +639,19 @@ impl Vault {
         require_sig_bytes(&a.sig)?;
         require_sig_bytes(&b.sig)?;
         let lane = get_lane(&env, lane_id)?;
-        let expected = if step == lane.step {
-            lane.key_hash.clone()
-        } else if step < lane.step {
-            let key = DataKey::OldKey(lane_id, step);
-            env.storage()
-                .persistent()
-                .get(&key)
-                .ok_or(Error::NotFound)?
-        } else {
+        if step > lane.step {
             return Err(Error::NotFound);
+        }
+        let signer = key_hash(&env, &a.public_key);
+        if key_hash(&env, &b.public_key) != signer {
+            return Err(Error::BadKey);
+        }
+        let matches = if step == lane.step {
+            signer == lane.key_hash
+        } else {
+            old_key_step(&env, lane_id, &signer) == Some(step)
         };
-        if key_hash(&env, &a.public_key) != expected || key_hash(&env, &b.public_key) != expected {
+        if !matches {
             return Err(Error::BadKey);
         }
         let vault = env.current_contract_address();
@@ -717,7 +706,6 @@ impl Vault {
         sigs: Vec<GuardianSig>,
     ) -> Result<(), Error> {
         bump(&env);
-        bump_old_keys(&env);
         if env.storage().instance().has(&DataKey::Recovery) {
             return Err(Error::RecoveryPending);
         }
@@ -764,7 +752,6 @@ impl Vault {
 
     pub fn execute(env: Env) -> Result<(), Error> {
         bump(&env);
-        bump_old_keys(&env);
         let recovery: Recovery = env
             .storage()
             .instance()
@@ -861,7 +848,6 @@ impl Vault {
 
     pub fn status(env: Env) -> VaultStatus {
         bump(&env);
-        bump_old_keys(&env);
         let lane = get_lane(&env, 0).unwrap();
         VaultStatus {
             frozen: env.storage().instance().get(&DataKey::Frozen).unwrap(),
@@ -998,15 +984,11 @@ impl CustomAccountInterface for Vault {
         );
         verify_mldsa(&env, &signature.public_key, &message, &signature.sig);
 
-        if signature.next_key_hash == lane.key_hash
-            || known_key(&env, signature.lane_id, &signature.next_key_hash)
-        {
+        if known_key(&env, signature.lane_id, &lane, &signature.next_key_hash) {
             return Err(Error::BadNextKey);
         }
 
-        let old = DataKey::OldKey(signature.lane_id, lane.step);
-        env.storage().persistent().set(&old, &lane.key_hash);
-        bump_persistent(&env, &old);
+        retire_key(&env, signature.lane_id, &lane);
         lane.key_hash = signature.next_key_hash;
         lane.step += 1;
         lane.spent += amount;
