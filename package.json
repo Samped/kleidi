@@ -2,8 +2,13 @@
   "name": "kleidi",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "description": "Kleidi agent wallet infrastructure for Stellar testnet",
   "scripts": {
+    "build": "node scripts/build-packages.mjs",
+    "prepare": "npm run build",
     "test:encoding": "tsx packages/encoding/test-vectors.mjs",
     "test:signer": "tsx packages/signer/test.mjs",
     "test:vault": "cargo test --manifest-path contracts/vault/Cargo.toml",
