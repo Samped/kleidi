@@ -30,6 +30,8 @@ export const PAYMENT_HEADERS = {
   challenge: "x-kleidi-challenge",
   transaction: "x-kleidi-transaction",
   signature: "x-kleidi-signature",
+  /** Set by the seller once it has used up a payment. Offering it again would be pointless. */
+  accepted: "x-kleidi-accepted",
 } as const;
 
 /** Bytes the payer signs to claim a payment, so nobody else can use its transaction hash. */
