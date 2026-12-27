@@ -24,7 +24,7 @@ function run(cmd, args) {
   execFileSync(cmd, args, {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
+    env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
   });
 }
 
