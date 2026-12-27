@@ -27,6 +27,7 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - `@kleidi/seller` holds no keys. It checks each payment on Stellar for success, token, recipient, amount, and age, and accepts it only from the account that sent it. For x402 it accepts only the exact payment the buyer signed, made after the request arrived, and does not trust the facilitator's answer. Each transaction works once. By default that record is in memory; several servers must share a `secret` and `store`.
 - The passport API still checks payments through the buyer's wallet receipt, so it is a single-machine demo, not a pattern for real sellers.
 - `wallet.fetch` never pays above `maxPrice`. The vault's recipient list applies as well.
+- The dashboard (`kleidi ui`) listens on loopback only. Every request needs a random key from the link in the terminal, and requests under another host name are refused. Whoever has the link can pay approved addresses within the limits until the dashboard stops. It shows owner commands but cannot run them, and never sends keys, signed payments, or purchase challenges to the page.
 - The demo requires POST and a loopback demo token. The passport helper pays only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
 - Lane spend resets each UTC day.
