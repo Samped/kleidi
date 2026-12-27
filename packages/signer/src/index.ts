@@ -351,7 +351,7 @@ export function startSigner(cfg: SignerConfig) {
       }
       const url = new URL(req.url ?? "/", `http://${host}`);
       if (req.method === "GET" && url.pathname === "/health") {
-        return json(res, 200, { ok: true });
+        return json(res, 200, { ok: true, pid: process.pid, vault: cfg.vaultAddress });
       }
       if (req.method === "GET" && url.pathname === "/ready") {
         return json(res, 200, { ok: true, pending: signer.pendingAll().length });
