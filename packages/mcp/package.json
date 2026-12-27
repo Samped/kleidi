@@ -23,7 +23,7 @@
     }
   },
   "bin": {
-    "kleidi-mcp": "./dist/index.js"
+    "kleidi-mcp": "dist/index.js"
   },
   "files": [
     "dist"

@@ -27,7 +27,7 @@
     }
   },
   "bin": {
-    "kleidi-signer": "./dist/bin.js"
+    "kleidi-signer": "dist/bin.js"
   },
   "files": [
     "dist"

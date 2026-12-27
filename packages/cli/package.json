@@ -23,7 +23,7 @@
     }
   },
   "bin": {
-    "kleidi": "./dist/index.js"
+    "kleidi": "dist/index.js"
   },
   "files": [
     "dist",
