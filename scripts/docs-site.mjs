@@ -130,7 +130,7 @@ function layout(file, label, { body, toc }) {
 <body class="docs">
 <a class="skip" href="#content">Skip to the text</a>
 <header class="top"><div class="wrap">
-  <a class="logo" href="../index.html"><img src="../icon.svg" alt="" width="26" height="26">kleidi</a>
+  <a class="logo" href="../index.html"><img src="../logo.svg" alt="Kleidi" width="92" height="30"></a>
   <span class="tag">docs</span>
   <div class="find"><input id="search" type="search" placeholder="Search" aria-label="Search the docs" autocomplete="off"><div id="found" hidden></div></div>
   <button type="button" class="quiet" id="open-menu" aria-expanded="false" aria-controls="menu">menu</button>

@@ -23,7 +23,7 @@ a{color:inherit}
 
 .top{position:sticky;top:0;z-index:2;background:var(--bg)}
 .top .wrap{display:flex;align-items:center;gap:8px 20px;min-height:56px}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font:600 16px var(--mono);letter-spacing:-.02em;min-height:44px}
+.logo{display:flex;align-items:center;min-height:44px}.logo img{display:block;width:92px;height:30px}
 .tag{font:12.5px var(--mono);color:var(--soft);border:1px solid var(--line);border-radius:4px;padding:2px 7px;margin-right:auto}
 nav{display:flex}
 nav a{white-space:nowrap;text-decoration:none;font:14px var(--mono);color:var(--soft);padding:12px}

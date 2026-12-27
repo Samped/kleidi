@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="packages/cli/ui/icon.svg" alt="" width="72" height="72">
-
-# Kleidi
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packages/cli/ui/logo.svg">
+    <img src="site/logo-light.svg" alt="Kleidi" width="300">
+  </picture>
+</h1>
 
 **Quantum-resistant payment infrastructure for AI agents on Stellar**
 
