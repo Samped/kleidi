@@ -1,6 +1,6 @@
 /**
- * Charge for an HTTP endpoint. The seller checks the payment on Stellar directly
- * and never needs the buyer's signer token or keys.
+ * Charge for an HTTP endpoint, from Kleidi wallets and any x402 wallet. The seller checks the
+ * payment on Stellar directly and never needs the buyer's signer token or keys.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -12,11 +12,15 @@ import {
   PAYMENT_HEADERS,
   claimMessage,
   resolveNetwork,
+  tokenAddress,
   type PaymentChallenge,
   type PaymentLookup,
 } from "@kleidi/shared";
 
-export { LocalNetwork, xlm } from "@kleidi/shared";
+import { createX402, encodeHeader, requirementsFor, type X402Options } from "./x402.ts";
+
+export { LocalNetwork, usdc, xlm } from "@kleidi/shared";
+export type { X402Options } from "./x402.ts";
 
 export type Payment = { txHash: string; payer: string; from: string; amount: bigint };
 
@@ -24,11 +28,11 @@ export type Payment = { txHash: string; payer: string; from: string; amount: big
 export type PaymentStore = { claim(txHash: string): boolean | Promise<boolean> };
 
 export type PaywallOptions = {
-  /** Price in stroops. Use xlm("0.1") for XLM. */
+  /** Price in the token's smallest unit. Use xlm("0.1") or usdc("0.1"). */
   price: bigint;
   /** Stellar address that gets paid. Buyers must have it on their vault's allow list. */
   recipient: string;
-  /** Token contract. Defaults to XLM. */
+  /** "usdc" or a token contract. Defaults to XLM. */
   token?: string;
   /** "testnet" (default), "futurenet", "standalone", or a LocalNetwork for tests. */
   network?: string | LocalNetwork;
@@ -41,11 +45,21 @@ export type PaywallOptions = {
    */
   secret?: string;
   store?: PaymentStore;
+  /** Accept x402 wallets. On by default on testnet. Pass false to turn it off. */
+  x402?: X402Options | false;
 };
 
+const FACILITATORS: Record<string, string> = { testnet: "https://www.x402.org/facilitator" };
+
 export type PaywallResult =
-  | { ok: true; payment: Payment }
-  | { ok: false; status: 402 | 409; body: PaymentChallenge | { error: string } };
+  /** Always send the headers. x402 wallets read them. */
+  | { ok: true; payment: Payment; headers: Record<string, string> }
+  | {
+      ok: false;
+      status: 402 | 409;
+      body: PaymentChallenge | { error: string };
+      headers: Record<string, string>;
+    };
 
 type Terms = { amount: string; recipient: string; token: string; network: string; resource: string };
 
@@ -94,6 +108,8 @@ export function createPaywall(opts: PaywallOptions) {
   let network: string;
   let token: string;
   let lookup: PaymentLookup;
+  const ttl = opts.ttlSeconds ?? 600;
+  let collectX402: ReturnType<typeof createX402> | undefined;
   if (opts.network instanceof LocalNetwork) {
     network = "local";
     token = opts.token ?? LOCAL_TOKEN;
@@ -101,13 +117,25 @@ export function createPaywall(opts: PaywallOptions) {
   } else {
     const resolved = resolveNetwork({ network: opts.network, rpcUrl: opts.rpcUrl });
     network = resolved.name;
-    token = opts.token ?? Asset.native().contractId(resolved.passphrase as Networks);
+    token = opts.token
+      ? tokenAddress(opts.token, network)
+      : Asset.native().contractId(resolved.passphrase as Networks);
     const server = openRpc(resolved);
     lookup = stellarLookup(resolved.passphrase, server);
+    const x402 = opts.x402 === false ? null : (opts.x402 ?? {});
+    const facilitatorUrl = x402?.facilitatorUrl ?? FACILITATORS[network];
+    if (opts.x402 && !facilitatorUrl) throw new Error(`set x402.facilitatorUrl for ${network}`);
+    if (x402 && facilitatorUrl) {
+      collectX402 = createX402(
+        server,
+        resolved.passphrase,
+        { price: opts.price, recipient: opts.recipient, token, network, ttlSeconds: ttl },
+        { ...x402, facilitatorUrl },
+      );
+    }
   }
   const secret = opts.secret ?? randomBytes(32).toString("hex");
   const store = opts.store ?? memoryStore();
-  const ttl = opts.ttlSeconds ?? 600;
 
   const mac = (body: string) => createHmac("sha256", secret).update(body).digest("base64url");
   const termsFor = (resource: string): Terms => ({
@@ -118,6 +146,32 @@ export function createPaywall(opts: PaywallOptions) {
     resource,
   });
 
+  /** The offer for x402 wallets. */
+  function x402Offer(resource: string, error: string): Record<string, string> {
+    if (!collectX402) return {};
+    const accepts = [
+      requirementsFor({ price: opts.price, recipient: opts.recipient, token, network, ttlSeconds: ttl }),
+    ];
+    const url = resource.slice(resource.indexOf(" ") + 1);
+    return { "PAYMENT-REQUIRED": encodeHeader({ x402Version: 2, error, resource: { url }, accepts }) };
+  }
+
+  async function checkX402(resource: string, header: string): Promise<PaywallResult> {
+    const outcome = await collectX402!(header);
+    const settled = { network: `stellar:${network}`, transaction: outcome.txHash ?? "" };
+    if (!outcome.ok) {
+      const refusal = refuse(resource, outcome.reason);
+      refusal.headers["PAYMENT-RESPONSE"] = encodeHeader({ success: false, errorReason: outcome.reason, ...settled });
+      return refusal;
+    }
+    const { txHash, payer, amount } = outcome;
+    const headers = { "PAYMENT-RESPONSE": encodeHeader({ success: true, payer, ...settled }) };
+    if (!(await store.claim(txHash))) {
+      return { ok: false, status: 409, body: { error: "payment was already used" }, headers };
+    }
+    return { ok: true, payment: { txHash, payer, from: payer, amount }, headers };
+  }
+
   function refuse(resource: string, error: string): PaywallResult {
     const { resource: _, ...terms } = termsFor(resource);
     const body = Buffer.from(
@@ -127,7 +181,7 @@ export function createPaywall(opts: PaywallOptions) {
         nonce: randomBytes(16).toString("hex"),
       }),
     ).toString("base64url");
-    return { ok: false, status: 402, body: { error, challenge: `${body}.${mac(body)}`, ...terms } };
+    return { ok: false, status: 402, body: { error, challenge: `${body}.${mac(body)}`, ...terms }, headers: x402Offer(resource, error) };
   }
 
   /** Time the challenge was issued, or null if this paywall did not issue it for this resource. */
@@ -148,6 +202,8 @@ export function createPaywall(opts: PaywallOptions) {
       header(name: string): string | null | undefined;
     }): Promise<PaywallResult> {
       const { resource } = request;
+      const x402Payment = request.header("payment-signature");
+      if (x402Payment && collectX402) return checkX402(resource, x402Payment);
       const challenge = request.header(PAYMENT_HEADERS.challenge);
       const txHash = request.header(PAYMENT_HEADERS.transaction)?.toLowerCase();
       const signature = request.header(PAYMENT_HEADERS.signature);
@@ -172,9 +228,9 @@ export function createPaywall(opts: PaywallOptions) {
       );
       if (!paid) return refuse(resource, "transaction does not pay this price to this recipient");
       if (!(await store.claim(txHash))) {
-        return { ok: false, status: 409, body: { error: "payment was already used" } };
+        return { ok: false, status: 409, body: { error: "payment was already used" }, headers: {} };
       }
-      return { ok: true, payment: { txHash, payer: record.payer, from: paid.from, amount: paid.amount } };
+      return { ok: true, headers: {}, payment: { txHash, payer: record.payer, from: paid.from, amount: paid.amount } };
     },
   };
 }
@@ -204,6 +260,7 @@ export function requirePayment(opts: PaywallOptions) {
     } catch (err) {
       return next(err);
     }
+    for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value);
     if (!result.ok) return sendJson(res, result.status, result.body);
     req.payment = result.payment;
     next();
@@ -225,9 +282,12 @@ export function withPayment(
     if (!result.ok) {
       return Response.json(result.body, {
         status: result.status,
-        headers: { "cache-control": "no-store" },
+        headers: { "cache-control": "no-store", ...result.headers },
       });
     }
-    return handler(request, result.payment);
+    const response = await handler(request, result.payment);
+    const headers = new Headers(response.headers);
+    for (const [name, value] of Object.entries(result.headers)) headers.set(name, value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 }
