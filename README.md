@@ -164,7 +164,7 @@ To read them as a website with search, run `npm run site` and open http://127.0.
 
 ## Development
 
-Contract work also needs Rust 1.91 or newer with the `wasm32v1-none` target, and Stellar CLI 30 or newer.
+Contract work also needs Rust 1.92 or newer with the `wasm32v1-none` target, and Stellar CLI 30 or newer.
 
 | Command | What it does |
 | --- | --- |
@@ -203,5 +203,10 @@ Kleidi is a **testnet preview**, version 0.1.0.
 | Network | Stellar testnet. Mainnet is blocked in code |
 | Independent security audit | Not done. Required before use with real funds |
 | npm packages | Not published |
-| License | Not chosen. All rights reserved for now |
 | Private pool and passport | Experimental. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
+
+## License
+
+Kleidi is licensed under the [Apache License 2.0](LICENSE).
+
+Third-party packages keep their own licenses. The passport and private pool use `snarkjs`, `circomlib`, and `circomlibjs`, which are GPL-3.0. `@kleidi/sdk` currently installs the passport package, so include this in your license review.
