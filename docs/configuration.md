@@ -15,7 +15,7 @@ Amounts are in stroops, except `init` options. 10,000,000 stroops is 1 XLM. In c
 | `--port <port>` | 8787 | Yes, edit `signerUrl` in `.secrets/wallet.json` |
 | `--rpc-url <url>` | the network's public server | Yes, see below |
 | `--network <name>` | `testnet` | No. Also accepts `futurenet` and `standalone` |
-| `--token <contract>` | XLM | No |
+| `--token <usdc or contract>` | XLM | No. Needs `--recipient` too |
 | `--recovery-delay <seconds>` | 15 | No |
 | `--no-start` | | Run `npx kleidi start` when you need the signer |
 
@@ -67,6 +67,7 @@ If keys come from a secret manager instead of `.secrets`, use `Kleidi.create({ v
 | `KLEIDI_SIGNER_PORT` | Port the signer listens on. Clients follow `signerUrl` in `wallet.json`, so change both |
 | `KLEIDI_SIGNER_HOST` | Loopback address the signer listens on. Default `127.0.0.1`; public addresses are refused |
 | `KLEIDI_LOCAL` | Makes the MCP server use a [pretend wallet](local-mode.md) that may pay these names |
+| `KLEIDI_FETCH_ORIGINS` | Sites the MCP server may buy from, separated by commas. Adds the `wallet_fetch` tool |
 | `KLEIDI_POOL_AMOUNT` | Deposit size for `npm run deploy:pool`, in stroops. Default 1000000 |
 | `KLEIDI_CIRCUITS_DIR` | Folder with the compiled pool and passport circuits |
 
