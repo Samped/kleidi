@@ -48,6 +48,7 @@
       <button data-action="recover">6. Guardians recover</button>
       <button data-action="passport">7. Approved agent gets data</button>
       <button data-action="unapproved">8. Unapproved agent refused</button>
+      <button data-action="pool">9. Vault deposits into the pool</button>
     </p>
     <p class="warn">The agent never sees keys. Policy and recovery stay off the agent tools. The passport is a Groth16 proof; payment still uses ML-DSA. Common ZK on Stellar is not quantum-resistant.</p>
     <pre id="out">Ready. Follow the buttons in order. Recovery waits about 15 seconds. Passport checks need the passport API on port 8791.</pre>
@@ -59,7 +60,10 @@
           buttons.forEach((b) => { b.disabled = true; });
           out.textContent = "Working…";
           try {
-            const res = await fetch("/api/" + button.dataset.action, { method: "POST" });
+            const res = await fetch("/api/" + button.dataset.action, {
+              method: "POST",
+              headers: { "x-kleidi-demo": "DEMO_TOKEN" },
+            });
             out.textContent = await res.text();
           } catch (err) {
             out.textContent = String(err);
