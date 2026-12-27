@@ -1,0 +1,29 @@
+{
+  "name": "@kleidi/sdk",
+  "version": "0.1.0",
+  "description": "Pay from a Kleidi vault on Stellar testnet",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./x402": {
+      "types": "./dist/x402.d.ts",
+      "default": "./dist/x402.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kleidi/encoding": "0.1.0",
+    "@kleidi/passport": "0.1.0",
+    "@kleidi/shared": "0.1.0",
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}
