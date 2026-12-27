@@ -1,8 +1,11 @@
 import {
+  Account,
   Address,
   BASE_FEE,
+  Contract,
   Keypair,
   Operation,
+  SorobanDataBuilder,
   TransactionBuilder,
   authorizeEntry,
   inspectAuthEntry,
@@ -50,12 +53,24 @@ type SentPayment = {
   status: string;
   txHash?: string;
   validUntilLedger?: number;
+  step?: number;
+  to?: string;
+  signedEntryXdr?: string;
+  handedOver?: boolean;
 };
 
 // Matches the 120 second transaction timeout, so an unconfirmed payment expires quickly.
 const TX_TIMEOUT_SECONDS = 120;
 const AUTH_VALID_LEDGERS = 30;
 const MAX_LANES = 8;
+// The vault renews its own storage when less than a day (17,280 ledgers) is left. Renewing costs
+// more than x402 facilitators will pay, so the SDK does it earlier, in a transaction of its own.
+const RENEW_BELOW_LEDGERS = 2 * 17_280;
+const RENEW_TO_LEDGERS = 120_960;
+/** Longest a handed over payment may stay valid, about ten minutes. It holds its lane until then. */
+const MAX_HANDOVER_LEDGERS = 120;
+// Any account works as the source, because the facilitator rebuilds the transaction with its own.
+const NO_ACCOUNT = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 
 export class Kleidi {
   private server: rpc.Server;
@@ -176,10 +191,13 @@ export class Kleidi {
       return spent + amount <= BigInt(state.budget);
     });
     if (!usable.length) throw new KleidiError("LIMIT_EXCEEDED", "no lane has enough budget left today");
-    const load = (laneId: number) =>
-      (this.laneLoad[laneId] ?? 0) ||
-      // Held by another process or an unfinished payment.
-      (pendingAll.some((rec: SentPayment) => rec.laneId === laneId) ? 1 : 0);
+    const load = (laneId: number) => {
+      if (this.laneLoad[laneId]) return this.laneLoad[laneId]!;
+      const held: SentPayment | undefined = pendingAll.find((rec: SentPayment) => rec.laneId === laneId);
+      // Held by another process or an unfinished payment. A seller can hold a lane for
+      // minutes, so waiting in line on a working lane is better.
+      return held ? (held.handedOver ? 100 : 1) : 0;
+    };
     const picked = (laneId: number) => this.lastPick[laneId] ?? 0;
     // Equal lanes take turns, so payments started together spread out.
     const [best] = usable
@@ -200,7 +218,7 @@ export class Kleidi {
     }
   }
 
-  /** Fetch a URL and pay for it if the seller asks. See @kleidi/seller. */
+  /** Fetch a URL and pay for it if the seller asks, using x402 or @kleidi/seller. */
   fetch(url: string, opts: PaidFetchOptions): Promise<Response> {
     return paidFetch(
       {
@@ -212,6 +230,7 @@ export class Kleidi {
           const account = all.find((item) => item.publicKey() === payer)!;
           return Buffer.from(account.sign(message)).toString("base64");
         },
+        handOver: (payment, deliver) => this.handOver(payment, deliver),
       },
       url,
       opts,
@@ -281,11 +300,12 @@ export class Kleidi {
     for (const rec of earlier) {
       if (rec.status !== "submitted") continue;
       if (!rec.txHash) {
-        // Signed but never sent. Release the lane once the signature has expired.
-        if (rec.requestId === requestId || !rec.validUntilLedger) continue;
-        const { sequence } = await this.server.getLatestLedger();
-        if (sequence > rec.validUntilLedger) {
-          await this.signer("/mark", { requestId: rec.requestId, status: "failed" });
+        const { state, seconds } = await this.settleWithoutHash(rec);
+        if (state === "confirmed" && rec.requestId === requestId) {
+          throw new KleidiError("ALREADY_PAID", "requestId already paid");
+        }
+        if (state === "live" && rec.requestId !== requestId && rec.handedOver) {
+          throw new KleidiError("PENDING", `a seller may still take earlier payment ${rec.requestId}; retry in about ${seconds ?? 60} seconds`);
         }
         continue;
       }
@@ -387,7 +407,7 @@ export class Kleidi {
       throw new KleidiError("LIMIT_EXCEEDED", `amount must be from 1 to ${status.max_payment}`);
     }
     if (this.cfg.recipients && !this.cfg.recipients.includes(opts.to)) {
-      throw new KleidiError("RECIPIENT_NOT_ALLOWED", "recipient is not on the vault allow list");
+      throw new KleidiError("RECIPIENT_NOT_ALLOWED", `${opts.to} is not on the vault allow list`);
     }
     if (opts.amount > BigInt(status.balance)) {
       throw new KleidiError("INSUFFICIENT_BALANCE", `the vault holds only ${status.balance}`);
@@ -409,26 +429,10 @@ export class Kleidi {
     requestBody?: string;
   }): Promise<PayResult> {
     const requestId = opts.requestId ?? randomUUID();
-    const existing = await this.receipt(requestId);
-    if (existing?.status === "confirmed") {
-      throw new KleidiError("ALREADY_PAID", "requestId already paid");
-    }
-    await this.check(opts);
-    if (this.cfg.poolAddress && opts.to === this.cfg.poolAddress) {
-      throw new KleidiError("RECIPIENT_NOT_ALLOWED", "pool deposits must use depositPool");
-    }
+    const existing = await this.preparePayment({ ...opts, requestId });
     // A retry must stay on its first lane, or the signer cannot rule out a double payment.
     const laneId = opts.laneId ?? existing?.laneId ?? (await this.chooseLane(opts.amount));
-    const call = {
-      contract: this.cfg.token,
-      function: "transfer",
-      args: [
-        Address.fromString(this.cfg.vaultAddress).toScVal(),
-        Address.fromString(opts.to).toScVal(),
-        nativeToScVal(opts.amount, { type: "i128" }),
-      ],
-    };
-    return this.authorizeAndSend(call, laneId, existing, {
+    return this.authorizeAndSend(this.transferCall(opts.to, opts.amount), laneId, existing, {
       requestId,
       to: opts.to,
       amount: opts.amount.toString(),
@@ -459,9 +463,26 @@ export class Kleidi {
     const { requestId } = payment;
     const feePayer = this.feePayerFor(laneId);
     await this.settleLane(laneId, requestId, existing);
+    const { tx, step } = await this.authorize(call, laneId, payment, {
+      source: () => this.feeAccount(feePayer),
+      ledgers: AUTH_VALID_LEDGERS,
+      expectedIntentHex,
+    });
+    const hash = await this.broadcast(requestId, tx, feePayer);
+    return { hash, requestId, laneId, stepBefore: step, payer: feePayer.publicKey() };
+  }
+
+  /** Have the signer approve a call at the lane's current step, and check the vault accepts it. */
+  private async authorize(
+    call: { contract: string; function: string; args: xdr.ScVal[] },
+    laneId: number,
+    payment: { requestId: string; to: string; amount: string; [field: string]: string },
+    opts: { source: () => Promise<Account>; ledgers: number; expectedIntentHex?: string },
+  ) {
+    const { requestId } = payment;
     const step = Number((await this.lane(laneId)).step);
     const build = async (auth?: xdr.SorobanAuthorizationEntry[]) =>
-      new TransactionBuilder(await this.feeAccount(feePayer), {
+      new TransactionBuilder(await opts.source(), {
         fee: BASE_FEE,
         networkPassphrase: this.passphrase,
       })
@@ -474,7 +495,7 @@ export class Kleidi {
       throw mapContractError(JSON.stringify(recorded));
     }
     const { sequence } = await this.server.getLatestLedger();
-    const validUntil = sequence + AUTH_VALID_LEDGERS;
+    const validUntil = sequence + opts.ledgers;
     const auth = await Promise.all(
       recorded.result!.auth.map(async (entry) => {
         if (inspectAuthEntry(entry).address !== this.cfg.vaultAddress) return entry;
@@ -488,7 +509,7 @@ export class Kleidi {
               signaturePayloadHex: Buffer.from(payload).toString("hex"),
               token: this.cfg.token,
             });
-            if (expectedIntentHex && signed.intentHashHex !== expectedIntentHex) {
+            if (opts.expectedIntentHex && signed.intentHashHex !== opts.expectedIntentHex) {
               throw new KleidiError("UNKNOWN", "signer deposit intent mismatch");
             }
             return {
@@ -519,9 +540,162 @@ export class Kleidi {
       await this.signer("/mark", { requestId, status: "failed" });
       throw mapContractError(JSON.stringify(enforced));
     }
-    const tx = rpc.assembleTransaction(signedTx, enforced).build();
-    const hash = await this.broadcast(requestId, tx, feePayer);
-    return { hash, requestId, laneId, stepBefore: step, payer: feePayer.publicKey() };
+    return { tx: rpc.assembleTransaction(signedTx, enforced).build(), step };
+  }
+
+  /**
+   * Sign a payment for someone else to send, such as an x402 facilitator. The lane stays
+   * held until the payment is seen on chain or can no longer happen.
+   */
+  private async handOver<T>(
+    payment: { to: string; amount: bigint; requestId: string; timeoutSeconds: number },
+    deliver: (transaction: string) => Promise<{ result: T; hash?: string }>,
+  ): Promise<{ result: T; hash?: string }> {
+    const { requestId, to, amount } = payment;
+    const existing = await this.preparePayment({ to, amount, requestId });
+    const laneId = existing?.laneId ?? (await this.chooseLane(amount));
+    return this.onLane(laneId, async () => {
+      await this.settleLane(laneId, requestId, existing);
+      // Ledgers take about 5 seconds. Facilitators refuse a signature that outlives the offer.
+      const ledgers = Math.floor(payment.timeoutSeconds / 6);
+      await this.renewStorage(this.feePayerFor(laneId));
+      const { tx } = await this.authorize(
+        this.transferCall(to, amount),
+        laneId,
+        {
+          requestId,
+          to,
+          amount: amount.toString(),
+          quotedPrice: amount.toString(),
+          requestHash: sha256Hex(requestId),
+          handedOver: "true",
+        },
+        {
+          source: async () => new Account(NO_ACCOUNT, "0"),
+          ledgers: Math.min(Math.max(ledgers, 2), MAX_HANDOVER_LEDGERS),
+        },
+      );
+      const { result, hash } = await deliver(tx.toXDR());
+      const { pendingAll } = await this.signer("/pending");
+      const rec = pendingAll.find((item: SentPayment) => item.requestId === requestId);
+      // Never take the seller's word for the hash: check it used this lane's key.
+      if (rec && hash && /^[0-9a-f]{64}$/i.test(hash) && (await this.sentWith(hash, rec, 8))) {
+        await this.signer("/mark", { requestId, status: "confirmed", txHash: hash.toLowerCase() });
+        return { result, hash };
+      }
+      const found = rec && (await this.settleWithoutHash(rec));
+      return { result, hash: found?.hash };
+    });
+  }
+
+  /** Extend the lifetime of the vault's storage and code if it is running low. */
+  private async renewStorage(feePayer: Keypair, below = RENEW_BELOW_LEDGERS) {
+    const instance = new Contract(this.cfg.vaultAddress).getFootprint();
+    const { entries, latestLedger } = await this.server.getLedgerEntries(instance);
+    const data = entries[0]?.val;
+    if (data?.type !== "contractData" || data.contractData.val.type !== "scvContractInstance") return;
+    const { executable } = data.contractData.val.instance;
+    if (executable.type !== "contractExecutableWasm") return;
+    const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: executable.wasmHash }));
+    const found = [entries[0]!, ...(await this.server.getLedgerEntries(code)).entries];
+    if (found.every((entry) => (entry.liveUntilLedgerSeq ?? 0) - latestLedger > below)) return;
+    const tx = await this.server.prepareTransaction(
+      new TransactionBuilder(await this.feeAccount(feePayer), {
+        fee: BASE_FEE,
+        networkPassphrase: this.passphrase,
+      })
+        .addOperation(Operation.extendFootprintTtl({ extendTo: RENEW_TO_LEDGERS }))
+        .setSorobanData(new SorobanDataBuilder().setReadOnly([instance, code]).build())
+        .setTimeout(TX_TIMEOUT_SECONDS)
+        .build(),
+    );
+    tx.sign(feePayer);
+    const sent = await this.server.sendTransaction(tx);
+    const done = sent.status === "PENDING" ? await this.server.pollTransaction(sent.hash) : null;
+    if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+      throw new KleidiError("UNKNOWN", `could not renew the vault's storage: ${done?.status ?? sent.status}`);
+    }
+  }
+
+  /** Did this transaction succeed using the one-time key that signed the payment? */
+  private async sentWith(hash: string, rec: SentPayment, attempts = 1): Promise<boolean> {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const tx = await this.server.getTransaction(hash);
+      if (tx.status === rpc.Api.GetTransactionStatus.FAILED) return false;
+      if (tx.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const parsed = TransactionBuilder.fromXDR(tx.envelopeXdr.toXDR("base64"), this.passphrase);
+        const inner = "innerTransaction" in parsed ? parsed.innerTransaction : parsed;
+        const used = (inner.operations[0] as { auth?: xdr.SorobanAuthorizationEntry[] }).auth ?? [];
+        const key = signingKeys(entriesFrom(rec.signedEntryXdr))[0];
+        return key !== undefined && signingKeys(used).includes(key);
+      }
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    }
+    return false;
+  }
+
+  /** Settle a signed payment whose transaction hash we were never told. */
+  private async settleWithoutHash(
+    rec: SentPayment,
+  ): Promise<{ state: "confirmed" | "failed" | "live"; hash?: string; seconds?: number }> {
+    if (rec.step === undefined || !rec.validUntilLedger) return { state: "live" };
+    // Read the ledger first, so an unchanged step afterwards proves the payment expired unused.
+    const { sequence } = await this.server.getLatestLedger();
+    const expired = sequence > rec.validUntilLedger + 2;
+    if (Number((await this.lane(rec.laneId)).step) > rec.step) {
+      const hash = await this.findPayment(rec);
+      if (hash) {
+        await this.signer("/mark", { requestId: rec.requestId, status: "confirmed", txHash: hash });
+        return { state: "confirmed", hash };
+      }
+    }
+    if (!expired) return { state: "live", seconds: (rec.validUntilLedger + 3 - sequence) * 6 };
+    // If the step moved but no payment was found, the signer still refuses to pay this id again.
+    await this.signer("/mark", { requestId: rec.requestId, status: "failed" });
+    return { state: "failed" };
+  }
+
+  private async findPayment(rec: SentPayment): Promise<string | undefined> {
+    const topic = [
+      nativeToScVal("transfer", { type: "symbol" }),
+      Address.fromString(this.cfg.vaultAddress).toScVal(),
+      Address.fromString(rec.to!).toScVal(),
+    ].map((item) => item.toXDR("base64"));
+    const { events } = await this.server.getEvents({
+      startLedger: Math.max(1, rec.validUntilLedger! - MAX_HANDOVER_LEDGERS),
+      // Stellar assets add their name as a fourth topic. Other tokens do not.
+      filters: [{ type: "contract", contractIds: [this.cfg.token], topics: [topic, [...topic, "*"]] }],
+      limit: 1000,
+    });
+    for (const { txHash } of events.reverse()) {
+      if (await this.sentWith(txHash, rec)) return txHash;
+    }
+    return undefined;
+  }
+
+  private transferCall(to: string, amount: bigint) {
+    return {
+      contract: this.cfg.token,
+      function: "transfer",
+      args: [
+        Address.fromString(this.cfg.vaultAddress).toScVal(),
+        Address.fromString(to).toScVal(),
+        nativeToScVal(amount, { type: "i128" }),
+      ],
+    };
+  }
+
+  /** Checks shared by every payment. Returns the earlier attempt, if there was one. */
+  private async preparePayment(opts: { to: string; amount: bigint; requestId: string; laneId?: number }) {
+    const existing = await this.receipt(opts.requestId);
+    if (existing?.status === "confirmed") {
+      throw new KleidiError("ALREADY_PAID", "requestId already paid");
+    }
+    await this.check(opts);
+    if (this.cfg.poolAddress && opts.to === this.cfg.poolAddress) {
+      throw new KleidiError("RECIPIENT_NOT_ALLOWED", "pool deposits must use depositPool");
+    }
+    return existing;
   }
 
   async depositPool(opts: { commitment: string; requestId: string; laneId?: number }) {
@@ -646,6 +820,18 @@ export class Kleidi {
           continue;
         }
       }
+      if (pending.handedOver) {
+        // The seller sends this one. Paying it here would buy something nobody will deliver.
+        const { state, hash } = await this.settleWithoutHash(pending);
+        results.push({
+          recovered: state === "confirmed",
+          ...(state === "confirmed" ? { alreadyOnChain: true, hash } : {}),
+          ...(state === "live" ? { stillInFlight: true } : {}),
+          ...(state === "failed" ? { expiredUnpaid: true } : {}),
+          requestId,
+        });
+        continue;
+      }
       const lane = await this.lane(pending.laneId);
       if (pending.step === Number(lane.step)) {
         if (pending.signedEntryXdr && !pending.txHash) {
@@ -721,6 +907,29 @@ export class Kleidi {
     if (!rpc.Api.isSimulationSuccess(enforced)) return null;
     return this.broadcast(pending.requestId, rpc.assembleTransaction(tx, enforced).build(), feePayer);
   }
+}
+
+function entriesFrom(saved = ""): xdr.SorobanAuthorizationEntry[] {
+  return saved
+    .split(",")
+    .filter(Boolean)
+    .map((item) => xdr.SorobanAuthorizationEntry.fromXDR(item, "base64"));
+}
+
+/** The one-time public keys that signed these entries. */
+function signingKeys(entries: xdr.SorobanAuthorizationEntry[]): string[] {
+  return entries.flatMap((entry) => {
+    const { credentials } = entry;
+    const signed =
+      credentials.type === "sorobanCredentialsAddress"
+        ? credentials.address
+        : credentials.type === "sorobanCredentialsAddressV2"
+          ? credentials.addressV2
+          : null;
+    if (!signed) return [];
+    const key = (scValToNative(signed.signature) as { public_key?: Uint8Array } | null)?.public_key;
+    return key ? [Buffer.from(key).toString("hex")] : [];
+  });
 }
 
 function hexBytes(value: unknown): string {
