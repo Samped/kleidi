@@ -8,16 +8,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Kleidi } from "../../packages/sdk/src/index.ts";
 
+const wallet = await Kleidi.load();
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const state = JSON.parse(readFileSync(join(root, ".secrets", "wallet.json"), "utf8"));
-const wallet = await Kleidi.create({
-  vaultAddress: state.vaultAddress,
-  token: state.token,
-  signerUrl: "http://127.0.0.1:8787",
-  signerToken: readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim(),
-  feePayerSecret: readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim(),
-  recipients: state.recipients ?? [state.recipient],
-});
 
 const instruction = process.argv[2] ?? "pay the approved provider";
 const stranger = process.argv[3];
