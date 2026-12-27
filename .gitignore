@@ -1,14 +1,49 @@
+# Secrets. Never commit these.
 .secrets/
-node_modules/
-target/
-**/target/
+.secrets.*/
 .env
 .env.*
+!.env.example
+*.seed
+*.secret
+*.token
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+target/
+*.tsbuildinfo
+*.tgz
 *.wasm
+# The compiled vault that `kleidi init` deploys. The CLI needs it.
 !packages/cli/wasm/*.wasm
+
+# Zero-knowledge build files. Made by `npm run setup:passport` and `setup:pool`.
 circuits/build/
 circuits/ptau/
-.secrets/passport/
-.secrets/pool/
-packages/*/dist/
-site/dist/
+*.zkey
+*.ptau
+*.wtns
+
+# Test output. `cargo test` writes the snapshots again on every run.
+test_snapshots/
+coverage/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.pid
+tmp/
+
+# Editors, tools, and operating systems
+.vscode/
+.idea/
+*.swp
+*~
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
