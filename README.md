@@ -168,7 +168,7 @@ Contract work also needs Rust 1.92 or newer with the `wasm32v1-none` target, and
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Runs type checks and every offline test, including the contracts |
+| `npm test` | Runs type checks and every offline test. The passport and pool tests need proof files that are not in git, so [build those first](docs/pool-and-passport.md) |
 | `npm run typecheck` | Checks types only |
 | `npm run test:contracts` | Tests the Rust contracts |
 | `npm run test:mcp`, `test:crash`, `test:lanes` | Tests agent tools, crash recovery, and parallel payments on testnet, using the wallet in `.secrets` |
