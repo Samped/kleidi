@@ -15,6 +15,9 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run test:encoding
       - run: npm run test:signer
-      - run: npm run test:vault
+      - run: npm run test:receipt
+      - run: npm run test:sdk
+      - run: npm run test:contracts
