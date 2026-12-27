@@ -70,6 +70,23 @@ export function intentHash(opts: {
   return sha256(intentXdr(opts));
 }
 
+export function depositIntentHash(opts: {
+  pool: string;
+  vault: string;
+  commitment: BytesLike;
+}): Buffer {
+  const commitment = Buffer.from(opts.commitment);
+  if (commitment.length !== 32) throw new Error("commitment must be 32 bytes");
+  return sha256(
+    concat([
+      Buffer.from("kleidi-deposit", "utf8"),
+      addressStrkeyBytes(opts.pool),
+      addressStrkeyBytes(opts.vault),
+      commitment,
+    ]),
+  );
+}
+
 export function paymentMessage(opts: {
   networkId: BytesLike;
   vaultAddress: string;
@@ -116,6 +133,36 @@ export function ownerMessage(opts: {
   ];
   if (opts.extra) parts.push(opts.extra);
   return sha256(concat(parts));
+}
+
+/** Extra bytes for a recovery proposal: one new key hash per existing lane, in lane order. */
+export function recoveryExtra(newKeyHashes: BytesLike[]): Buffer {
+  const vec = xdr.ScVal.scvVec(
+    newKeyHashes.map((hash) => {
+      if (hash.length !== 32) throw new Error("key hash must be 32 bytes");
+      return nativeToScVal(Buffer.from(hash), { type: "bytes" });
+    }),
+  );
+  return sha256(Buffer.from(vec.toXDR()));
+}
+
+/** Extra bytes for set_policy: sha256 of the contract's Policy struct XDR. */
+export function policyExtra(opts: {
+  recipients: string[];
+  maxPayment: bigint;
+  dailyLimit: bigint;
+}): Buffer {
+  const entry = (key: string, val: xdr.ScVal) =>
+    new xdr.ScMapEntry({ key: nativeToScVal(key, { type: "symbol" }), val });
+  const policy = xdr.ScVal.scvMap([
+    entry("daily_limit", nativeToScVal(opts.dailyLimit, { type: "i128" })),
+    entry("max_payment", nativeToScVal(opts.maxPayment, { type: "i128" })),
+    entry(
+      "recipients",
+      xdr.ScVal.scvVec(opts.recipients.map((addr) => Address.fromString(addr).toScVal())),
+    ),
+  ]);
+  return sha256(Buffer.from(policy.toXDR()));
 }
 
 export function signatureScVal(opts: {
