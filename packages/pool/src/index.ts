@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as snarkjs from "snarkjs";
 import { fieldFromLabel, hash } from "../../passport/src/index.ts";
-import { atomicWrite, readJson } from "../../shared/src/index.ts";
+import { atomicWrite, dataDir, readJson } from "../../shared/src/index.ts";
 
 const LEVELS = 8;
 const ZERO = 0n;
@@ -16,6 +16,7 @@ export type PoolNote = {
   secret: string;
   nullifierSecret: string;
   commitment: string;
+  /** Position in the on-chain tree, or -1 while the deposit is not known to be there. */
   index: number;
   spent: boolean;
 };
@@ -26,7 +27,7 @@ type PoolState = {
 };
 
 function poolDir() {
-  return join(rootDir, ".secrets", "pool");
+  return join(dataDir(rootDir), "pool");
 }
 
 function statePath() {
@@ -65,12 +66,45 @@ export function decryptNote(blob: string): PoolNote {
 }
 
 function loadState(): PoolState {
-  return readJson(statePath(), { leaves: [], notes: [] });
+  const raw = readJson<{ leaves: string[]; notes: Array<string | PoolNote> }>(statePath(), {
+    leaves: [],
+    notes: [],
+  });
+  const state = {
+    leaves: raw.leaves,
+    notes: raw.notes.map((note) => (typeof note === "string" ? decryptNote(note) : note)),
+  };
+  // Older versions stored notes as plain JSON. Encrypt them on first use.
+  if (raw.notes.some((note) => typeof note !== "string")) saveState(state);
+  return state;
 }
 
 function saveState(state: PoolState) {
   mkdirSync(poolDir(), { recursive: true, mode: 0o700 });
-  atomicWrite(statePath(), JSON.stringify(state, null, 2));
+  const stored = { leaves: state.leaves, notes: state.notes.map(encryptNote) };
+  atomicWrite(statePath(), JSON.stringify(stored, null, 2));
+}
+
+/** Replace the local tree with the on-chain leaves. Notes are always kept. */
+export function syncLeaves(leaves: string[]): { notes: number; inTree: number } {
+  const state = loadState();
+  const notes = state.notes.map((note) => ({ ...note, index: leaves.indexOf(note.commitment) }));
+  saveState({ leaves, notes });
+  return { notes: notes.length, inTree: notes.filter((note) => note.index >= 0).length };
+}
+
+export function findNoteIndex(commitment: string): number {
+  const note = loadState().notes.find((item) => item.commitment === commitment);
+  if (!note || note.index < 0) throw new Error("note is not in the on-chain tree");
+  return note.index;
+}
+
+export function markNoteSpent(index: number) {
+  const state = loadState();
+  const note = state.notes.find((item) => item.index === index);
+  if (!note) throw new Error("note is missing");
+  note.spent = true;
+  saveState(state);
 }
 
 function fieldBytes(value: bigint): string {
@@ -104,7 +138,8 @@ async function merkle(leaves: bigint[], index: number) {
   return { root: layers[LEVELS]![0]!.toString(), pathElements, pathIndices };
 }
 
-export async function createNote(): Promise<{ note: PoolNote; encrypted: string }> {
+/** Create a note and save it before any deposit, so a crash cannot lose its secrets. */
+export async function prepareNote(): Promise<{ note: PoolNote; encrypted: string }> {
   const secret = BigInt("0x" + randomBytes(31).toString("hex"));
   const nullifierSecret = BigInt("0x" + randomBytes(31).toString("hex"));
   const commitment = await hash([secret, nullifierSecret]);
@@ -113,22 +148,36 @@ export async function createNote(): Promise<{ note: PoolNote; encrypted: string 
     secret: secret.toString(),
     nullifierSecret: nullifierSecret.toString(),
     commitment: commitment.toString(),
-    index: state.leaves.length,
+    index: -1,
     spent: false,
   };
-  state.leaves.push(commitment.toString());
   state.notes.push(note);
   saveState(state);
   return { note, encrypted: encryptNote(note) };
 }
 
+export async function commitNote(note: PoolNote): Promise<PoolNote> {
+  const state = loadState();
+  const saved = state.notes.find((item) => item.commitment === note.commitment);
+  if (!saved) throw new Error("pool note was not prepared");
+  if (!state.leaves.includes(note.commitment)) state.leaves.push(note.commitment);
+  saved.index = state.leaves.indexOf(note.commitment);
+  saveState(state);
+  return saved;
+}
+
+export async function createNote(): Promise<{ note: PoolNote; encrypted: string }> {
+  const prepared = await prepareNote();
+  return { ...prepared, note: await commitNote(prepared.note) };
+}
+
 export async function proveWithdraw(opts: { index: number; recipient: string; amount?: bigint }) {
   const state = loadState();
-  const note = state.notes[opts.index];
-  if (!note || note.spent) throw new Error("note is missing or spent");
+  const note = state.notes.find((item) => item.index === opts.index);
+  if (opts.index < 0 || !note || note.spent) throw new Error("note is missing or spent");
   const amount = opts.amount ?? DENOMINATION;
   const recipient = fieldFromLabel(opts.recipient);
-  const nullifier = await hash([BigInt(note.nullifierSecret), recipient, amount]);
+  const nullifier = await hash([BigInt(note.nullifierSecret), BigInt(note.commitment)]);
   const { root, pathElements, pathIndices } = await merkle(
     state.leaves.map((leaf) => BigInt(leaf)),
     opts.index,
