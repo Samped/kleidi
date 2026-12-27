@@ -11,3 +11,4 @@ circuits/ptau/
 .secrets/passport/
 .secrets/pool/
 packages/*/dist/
+site/dist/
