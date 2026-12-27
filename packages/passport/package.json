@@ -2,7 +2,7 @@
   "name": "@kleidi/passport",
   "version": "0.1.0",
   "description": "Zero-knowledge agent passports for Kleidi",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"

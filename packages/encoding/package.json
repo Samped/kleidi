@@ -2,7 +2,7 @@
   "name": "@kleidi/encoding",
   "version": "0.1.0",
   "description": "Payment and owner message encoding for the Kleidi vault",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"
