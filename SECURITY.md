@@ -24,7 +24,7 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - Policy changes, freeze, and recovery stay on the CLI with owner or guardian ML-DSA keys.
 - The contract enforces recipients, limits, rotation, freeze, and recovery.
 - Canceling recovery restores the freeze state from before the proposal, unless a later freeze happened.
-- `@kleidi/seller` holds no keys. It checks each payment on Stellar for success, token, recipient, amount, and age, and accepts it only from the account that sent it. Each transaction works once. By default that record is in memory; several servers must share a `secret` and `store`.
+- `@kleidi/seller` holds no keys. It checks each payment on Stellar for success, token, recipient, amount, and age, and accepts it only from the account that sent it. For x402 it accepts only the exact payment the buyer signed, made after the request arrived, and does not trust the facilitator's answer. Each transaction works once. By default that record is in memory; several servers must share a `secret` and `store`.
 - The passport API still checks payments through the buyer's wallet receipt, so it is a single-machine demo, not a pattern for real sellers.
 - `wallet.fetch` never pays above `maxPrice`. The vault's recipient list applies as well.
 - The demo requires POST and a loopback demo token. The passport helper pays only a caller-pinned recipient, amount, and network.
