@@ -1,13 +1,19 @@
 import { PAYMENT_HEADERS, claimMessage, sha256Hex, type PaymentChallenge } from "@kleidi/shared";
 import { KleidiError } from "./errors.ts";
+import { payX402, readPaymentRequired } from "./x402.ts";
 
 export type PaidFetchOptions = {
-  /** The most this request may cost, in stroops. Use xlm("0.1") for XLM. */
+  /** The most this request may cost, in the smallest unit of the wallet's token. */
   maxPrice: bigint;
   /** Refuse to pay anyone else. The vault's allow list always applies as well. */
   recipient?: string;
   /** Passed to fetch. A body must be reusable, so use a string or bytes, not a stream. */
   init?: RequestInit;
+  /**
+   * Your own id for an x402 purchase. Reuse it when you retry, so it is never paid twice.
+   * Sellers using @kleidi/seller issue an id themselves.
+   */
+  requestId?: string;
 };
 
 export type PayResult = {
@@ -24,15 +30,22 @@ export type Payer = {
   token: string;
   pay(opts: { to: string; amount: bigint; requestId: string }): Promise<PayResult>;
   sign(payer: string, message: Buffer): string;
+  /** Sign a payment that someone else sends. The callback gets the transaction to hand over. */
+  handOver?<T>(
+    payment: { to: string; amount: bigint; requestId: string; timeoutSeconds: number },
+    deliver: (transaction: string) => Promise<{ result: T; hash?: string }>,
+  ): Promise<{ result: T; hash?: string }>;
 };
 
-/** Fetch a URL and pay once if it answers 402 with a challenge from @kleidi/seller. */
+/** Fetch a URL and pay once if it answers 402, using x402 or a challenge from @kleidi/seller. */
 export async function paidFetch(payer: Payer, url: string, opts: PaidFetchOptions): Promise<Response> {
   const first = await fetch(url, opts.init);
   if (first.status !== 402) return first;
+  const terms = readPaymentRequired(first);
+  if (terms) return payX402(payer, url, opts, terms);
   const ask = (await first.json().catch(() => null)) as PaymentChallenge | null;
   if (!ask?.challenge || !/^\d+$/.test(ask.amount ?? "") || !ask.recipient) {
-    throw new KleidiError("PAYMENT_NOT_ACCEPTED", "the 402 response is not a Kleidi challenge");
+    throw new KleidiError("PAYMENT_NOT_ACCEPTED", "the 402 response uses neither x402 version 2 nor @kleidi/seller");
   }
   if (ask.network !== payer.network || ask.token !== payer.token) {
     throw new KleidiError(
