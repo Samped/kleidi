@@ -10,8 +10,8 @@ import {
   networkIdFromPassphrase,
   paymentMessage,
   PUBLIC_KEY_LEN,
-} from "../../encoding/src/index.ts";
-import { atomicWrite, log, readJson, sha256Hex } from "../../shared/src/index.ts";
+} from "@kleidi/encoding";
+import { atomicWrite, log, readJson, sha256Hex } from "@kleidi/shared";
 
 export type PendingPayment = {
   requestId: string;
