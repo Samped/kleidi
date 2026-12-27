@@ -35,27 +35,32 @@
     <h2 class="big">How it works</h2>
     <p>We call it the Enigma principle: one key, one payment, then it’s dead. The rotors in an Enigma machine moved with every letter typed. Kleidi’s key changes with every payment. Most wallets use one key forever, so one leak can cost you everything. Your limits sit on top, so even the right key can’t overspend.</p>
   </div>
-  <div class="machine" id="machine">
-    <div class="bar"><span>vault/src/lib.rs, shortened</span><button type="button" class="quiet" id="pause">pause</button></div>
+  <div class="laptop" id="machine">
+    <div class="lid"><div class="screen">
+    <div class="window">
+    <div class="bar"><i class="dots" aria-hidden="true"></i><span>vault/src/lib.rs, shortened</span><button type="button" class="quiet" id="pause">pause</button></div>
     <div class="parts">
       <pre id="contract" tabindex="0"></pre>
       <div class="state" id="state" aria-hidden="true">
         <h3 id="who">Payment</h3>
-        <dl><dt>to</dt><dd id="m-to"></dd><dt>amount</dt><dd id="m-amount"></dd><dt>signed by</dt><dd id="m-signer"></dd><dt>next key</dt><dd id="m-next"></dd></dl>
-        <h3>Vault</h3>
-        <dl><dt>step</dt><dd id="m-step"></dd><dt>key_hash</dt><dd id="m-key"></dd><dt>max payment</dt><dd>5 USDC</dd><dt>last 24 h</dt><dd id="m-spent"></dd></dl>
-        <h3>Retired keys</h3>
-        <ol id="m-old"></ol>
+        <dl><dt>to</dt><dd id="m-to"></dd><dt>amount</dt><dd id="m-amount"></dd><dt>signed by</dt><dd id="m-signer"></dd><dt class="far">next key</dt><dd class="far" id="m-next"></dd></dl>
+        <h3 class="far">Vault</h3>
+        <dl><dt>step</dt><dd id="m-step"></dd><dt>key_hash</dt><dd id="m-key"></dd><dt class="far">max payment</dt><dd class="far">5 USDC</dd><dt class="far">last 24 h</dt><dd class="far" id="m-spent"></dd></dl>
+        <h3 class="far">Retired keys</h3>
+        <ol class="far" id="m-old"></ol>
         <p id="m-result"></p>
       </div>
     </div>
+    </div>
+    </div></div>
+    <div class="base" aria-hidden="true"></div>
+  </div>
     <ol class="says" id="says">
       <li><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
       <li><h3>Your limits are checked</h3><p>Address, amount, and 24-hour total. The contract does this, so your agent can’t switch it off.</p></li>
       <li><h3>The key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
       <li><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
     </ol>
-  </div>
   <h3 class="sub">What every payment has to pass</h3>
   <div class="table"><table>
     <thead><tr><th>Rule</th><th>What it does</th><th>Enforced by</th><th>Error you get</th></tr></thead>
