@@ -6,23 +6,28 @@
 <title>Kleidi agent wallet</title>
 <meta name="description" content="A quantum-resistant wallet for AI agents on Stellar. Every payment is signed with a new one-time key, and a used key never works again.">
 <link rel="icon" href="icon.svg">
-<link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="logo" href="#top"><img src="icon.svg" alt="" width="32" height="32">Kleidi</a>
+  <a class="logo" href="#top"><img src="icon.svg" alt="" width="26" height="26">kleidi</a>
+  <span class="tag">testnet</span>
   <nav aria-label="Main"><a href="#rotation">Enigma principle</a><a href="#code">Code</a><a href="#dashboard">Dashboard</a><a href="#safety">Safety</a></nav>
-  <a class="btn brass" href="#start">Get started</a>
+  <a class="btn" href="#start">Get started</a>
 </div></header>
 
 <main id="top">
 <section class="hero"><div class="wrap">
-  <div>
+  <div class="say">
     <h1>The agent wallet that changes its key after every payment</h1>
     <p>Kleidi is a quantum-resistant vault on Stellar. A new post-quantum key signs each payment, and the contract retires it the moment it’s used. Steal a used key and you get nothing. We call it the Enigma principle.</p>
+    <div class="run"><span class="p" aria-hidden="true">$</span><code>npx kleidi init</code><button type="button" class="quiet" id="copy-init" aria-label="Copy: npx kleidi init">copy</button></div>
   </div>
-  <div class="keyart" id="key"></div>
+  <div class="show" id="show">
+    <div class="keyart" id="key"></div>
+    <ol class="log" id="log" aria-hidden="true"></ol>
+  </div>
 </div></section>
 
 <section class="band" id="rotation"><div class="wrap">
@@ -38,7 +43,7 @@
   <p class="also">Your rules sit on top. Even with the right key, the vault pays only addresses you approve, up to your limits. If you ever need to replace every key, two of your three guardians can do it.</p>
 </div></section>
 
-<section class="band tint" id="code"><div class="wrap two">
+<section class="band" id="code"><div class="wrap two">
   <div>
     <h2 class="big">A few lines to pay for an API</h2>
     <p>Use the SDK in your own code, or hand the wallet to an agent as a set of tools. When an API answers “payment required”, Kleidi pays once and brings back the reply.</p>
@@ -51,8 +56,8 @@
   <div class="code"><div class="tabs" id="tabs"></div><pre id="sample" tabindex="0"></pre></div>
 </div></section>
 
-<section class="band blue" id="dashboard"><div class="wrap">
-  <div class="two">
+<section class="band" id="dashboard"><div class="wrap">
+  <div class="two even">
     <h2 class="big">See every payment, and test the next one</h2>
     <p>The dashboard runs on your own computer. Watch what your agent spends, make a test payment, and copy code with your details already in it. It starts with a demo wallet, so you can look around before you set anything up.</p>
   </div>
@@ -71,13 +76,13 @@
   </dl>
 </div></section>
 
-<section class="band brass" id="start"><div class="wrap two">
+<section class="band" id="start"><div class="wrap two">
   <div>
     <h2 class="big">Make your first payment in about five minutes</h2>
     <p>You need Node.js 22 or newer. Setup creates the wallet, adds test money, and starts the signer.</p>
     <p class="note"><strong>Test money only.</strong> Kleidi has not been audited and refuses to run on mainnet.</p>
   </div>
-  <ol class="cmds" id="cmds"></ol>
+  <ol class="code cmds" id="cmds"></ol>
 </div></section>
 </main>
 
