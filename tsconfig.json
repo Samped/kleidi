@@ -11,7 +11,20 @@
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": false,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@kleidi/*": [
+        "./packages/*/src/index.ts"
+      ]
+    }
   },
-  "include": ["packages/**/*.ts", "packages/**/*.d.ts", "scripts/**/*.mjs", "demo/**/*.mjs", "examples/**/*.mjs"]
+  "include": [
+    "packages/**/*.ts",
+    "packages/**/*.d.ts",
+    "scripts/**/*.mjs",
+    "demo/**/*.mjs",
+    "examples/**/*.mjs"
+  ]
 }
