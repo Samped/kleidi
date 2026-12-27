@@ -43,6 +43,15 @@ buyer                                   seller
 
 The signature comes from the fee account that sent the transaction. This proves who paid without sharing any vault key.
 
+## Paying an x402 seller
+
+`wallet.fetch` signs a transfer and gives it to the seller in the `PAYMENT-SIGNATURE` header. The seller's facilitator puts it in its own transaction and sends it, so Kleidi does not know the hash in advance. The signer records the payment as `handedOver` before it leaves, and the lane stays locked until one of these is proven on chain:
+
+- A transaction used that payment's one-time key: confirmed.
+- The signature expired and the lane's step did not move: never paid.
+
+Facilitators cap the network fee at 50,000 stroops by default. Storage rent is the largest part of ours, so the vault packs its hourly spending into 500 bytes and stores each used key under its bare hash. The SDK also renews the vault's storage in a separate transaction when less than two days are left, because a payment that did it would exceed the cap.
+
 ## Busy RPC servers
 
 All packages connect through `openRpc` in `@kleidi/encoding`. It retries reads. It repeats a send only when the server clearly refused it. After an unclear result, the payment stays `submitted` until the chain shows what happened.
