@@ -43,6 +43,8 @@ buyer                                   seller
 
 The signature comes from the fee account that sent the transaction. This proves who paid without sharing any vault key.
 
+The seller also offers x402. There the buyer's payment goes to a facilitator, which sends it. The seller then finds that exact signed payment on Stellar, in a ledger later than the request, before it delivers. Later matters because finished payments are public, and anyone could copy one.
+
 ## Paying an x402 seller
 
 `wallet.fetch` signs a transfer and gives it to the seller in the `PAYMENT-SIGNATURE` header. The seller's facilitator puts it in its own transaction and sends it, so Kleidi does not know the hash in advance. The signer records the payment as `handedOver` before it leaves, and the lane stays locked until one of these is proven on chain:
