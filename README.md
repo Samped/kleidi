@@ -103,6 +103,10 @@ npm run demo
 
 Then use demo buttons 7 and 8. Run `deploy:passport` again after every `setup:passport`, because the keys must match the contract.
 
+## Website
+
+`npm run site` shows the homepage from [site](site) at http://127.0.0.1:4750. `npm run build:site` puts a copy for any static host in `site/dist`.
+
 ## Tests
 
 ```bash
