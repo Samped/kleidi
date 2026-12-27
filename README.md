@@ -207,6 +207,6 @@ Kleidi is a **testnet preview**, version 0.1.0.
 
 ## License
 
-Kleidi is licensed under the [Apache License 2.0](LICENSE).
+Kleidi is licensed under the [MIT License](LICENSE).
 
 Third-party packages keep their own licenses. The passport and private pool use `snarkjs`, `circomlib`, and `circomlibjs`, which are GPL-3.0. `@kleidi/sdk` currently installs the passport package, so include this in your license review.
