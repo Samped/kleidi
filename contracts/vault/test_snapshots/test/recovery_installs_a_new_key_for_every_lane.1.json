@@ -40,13 +40,13 @@
                     "u32": 0
                   },
                   {
-                    "u64": "0"
+                    "bytes": "83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0"
                   }
                 ]
               },
               "durability": "persistent",
               "val": {
-                "bytes": "83ee80fcbcaf4872ed023e55cb10d7a2b4f1336a182115ea9c000f7449a7a9b0"
+                "u64": "0"
               }
             }
           },
@@ -70,13 +70,13 @@
                     "u32": 1
                   },
                   {
-                    "u64": "0"
+                    "bytes": "a04c4c21b7f136c98123508fe5ed60d3b42e90c958412669006ee6c11c6c46a5"
                   }
                 ]
               },
               "durability": "persistent",
               "val": {
-                "bytes": "a04c4c21b7f136c98123508fe5ed60d3b42e90c958412669006ee6c11c6c46a5"
+                "u64": "0"
               }
             }
           },

@@ -837,3 +837,44 @@ fn _unused() {
     let _ = sign_raw;
     let _ = format!("");
 }
+
+/// Every payment must read the same number of ledger entries, however old the lane is.
+/// Testnet allows 400 entries per transaction.
+#[test]
+fn payment_cost_does_not_grow_with_history() {
+    let reads = |history: u64| {
+        let s = setup();
+        let mut lane = s.client.lane(&0);
+        let current = lane.key_hash.clone();
+        // One transaction can write at most 200 entries, so fill the history in batches.
+        for start in (0..history).step_by(100) {
+            s.env.as_contract(&s.vault, || {
+                for step in start..history.min(start + 100) {
+                    let mut hash = [0xab; 32];
+                    hash[..8].copy_from_slice(&step.to_be_bytes());
+                    lane.key_hash = BytesN::from_array(&s.env, &hash);
+                    lane.step = step;
+                    retire_key(&s.env, 0, &lane);
+                }
+            });
+        }
+        lane.key_hash = current;
+        lane.step = history;
+        s.env.as_contract(&s.vault, || put_lane(&s.env, 0, &lane));
+        let payload = BytesN::random(&s.env);
+        let next = signer(40);
+        let sig = make_payment_sig(&s, &s.lane0, &next, &payload, &s.recipient, 100, 0, history);
+        check(&s, sig, vec![&s.env, transfer_context(&s, &s.recipient, 100)]).unwrap();
+        let payment = s.env.cost_estimate().resources();
+        assert_eq!(s.client.status().lane0_step, history + 1);
+        let status = s.env.cost_estimate().resources();
+        propose_one(&s, pk_hash(&s.env, &signer(41)));
+        s.env.ledger().with_mut(|l| l.timestamp += 1_000_000);
+        s.client.execute();
+        let recovery = s.env.cost_estimate().resources();
+        [payment, status, recovery].map(|r| r.disk_read_entries + r.memory_read_entries)
+    };
+    let fresh = reads(1);
+    assert_eq!(fresh, reads(1_000));
+    assert!(fresh.iter().all(|count| *count < 10), "{:?}", fresh);
+}
