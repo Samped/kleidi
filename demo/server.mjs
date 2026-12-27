@@ -12,15 +12,29 @@ import {
   stealOldKey,
 } from "../scripts/demo-ops.mjs";
 import { approvedAgentGetsData, unapprovedAgentRefused } from "../scripts/passport-demo.mjs";
+import { prepareNote } from "../packages/pool/src/index.ts";
+import { syncPoolTree } from "../scripts/sync-pool-tree.mjs";
+import { ensureToken } from "../packages/signer/src/index.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const html = readFileSync(join(root, "demo", "index.html"), "utf8");
+const demoToken = ensureToken(join(root, ".secrets", "demo.token"));
 
 createServer(async (req, res) => {
   try {
     if (req.url === "/" || req.url === "/index.html") {
       res.writeHead(200, { "content-type": "text/html" });
-      res.end(html);
+      res.end(html.replace("DEMO_TOKEN", demoToken));
+      return;
+    }
+    if (req.method !== "POST" || !(req.url ?? "").startsWith("/api/")) {
+      res.writeHead(405, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "POST required" }));
+      return;
+    }
+    if (req.headers["x-kleidi-demo"] !== demoToken) {
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
     const action = (req.url ?? "").replace("/api/", "");
@@ -63,6 +77,21 @@ createServer(async (req, res) => {
       body = await approvedAgentGetsData();
     } else if (action === "unapproved") {
       body = await unapprovedAgentRefused();
+    } else if (action === "pool") {
+      if (!state.poolAddress) throw new Error("pool is not deployed");
+      const { note } = await prepareNote();
+      const commitment = BigInt(note.commitment).toString(16).padStart(64, "0");
+      const deposited = await wallet.depositPool({
+        commitment,
+        requestId: `demo-pool-${Date.now()}`,
+      });
+      syncPoolTree();
+      body = {
+        deposited: true,
+        hash: deposited.hash,
+        pool: state.poolAddress,
+        vault: state.vaultAddress,
+      };
     } else if (action === "recover") {
       const recovered = await guardianRecover();
       const paid = await wallet.pay({
