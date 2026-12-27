@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kleidi wallet</title>
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#wallet"><img src="icon.svg" alt="" width="30" height="30">Kleidi</a>
+  <nav aria-label="Main">
+    <a href="#wallet">Wallet</a><a href="#try">Try it</a><a href="#connect">Connect</a><a href="#rules">Rules</a>
+  </nav>
+  <span id="network" class="network"></span>
+</header>
+<div id="notices" role="status"></div>
+<main id="main"><p class="loading">Opening your wallet</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
