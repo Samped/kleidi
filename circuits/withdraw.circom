@@ -3,8 +3,9 @@ pragma circom 2.1.6;
 include "../node_modules/circomlib/circuits/poseidon.circom";
 
 // Private pool withdraw: prove an unspent note is in the tree.
-// The nullifier is bound to recipient and amount so a proof cannot be reused
-// for a different payout.
+// The nullifier identifies the note. Recipient and amount are bound through
+// the payout hash so a proof cannot be reused for a different payout, and a
+// spent note cannot be withdrawn again to another recipient.
 template Withdraw(levels) {
     signal input secret;
     signal input nullifierSecret;
@@ -16,15 +17,21 @@ template Withdraw(levels) {
     signal input recipient;
     signal input amount;
 
+    signal output payout;
+
     component commitHasher = Poseidon(2);
     commitHasher.inputs[0] <== secret;
     commitHasher.inputs[1] <== nullifierSecret;
 
-    component nullHasher = Poseidon(3);
+    component nullHasher = Poseidon(2);
     nullHasher.inputs[0] <== nullifierSecret;
-    nullHasher.inputs[1] <== recipient;
-    nullHasher.inputs[2] <== amount;
+    nullHasher.inputs[1] <== commitHasher.out;
     nullifierHash === nullHasher.out;
+
+    component payoutHasher = Poseidon(2);
+    payoutHasher.inputs[0] <== recipient;
+    payoutHasher.inputs[1] <== amount;
+    payout <== payoutHasher.out;
 
     component hashers[levels];
     signal hashes[levels + 1];
