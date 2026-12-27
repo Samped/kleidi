@@ -56,7 +56,16 @@ nav a:hover{background:var(--deep)}
 
 .two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px 72px;align-items:start}
 .two>div>p,.two>p{margin-top:18px;max-width:58ch}
-.blue .two{align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.tint{background:light-dark(#f3f5fd,#111731)}
+.even,.blue .two{align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.turn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 56px;margin-top:56px}
+.turn svg{display:block;width:100%;height:auto;margin-bottom:22px}
+.turn h3{font-size:20px;line-height:1.25;letter-spacing:-.01em;margin-bottom:8px}
+.turn p{color:var(--soft)}
+.turn .k-cast{fill:light-dark(#dfe4fb,#1a2250)}
+.used .k-body{fill:light-dark(#c9cee2,#39416a)}.used .k-shade{fill:light-dark(#adb4ce,#2b3257)}.used .k-light{fill:light-dark(#dde1ef,#4a5382)}
+.next .k-body{fill:#1b3df0}.next .k-shade{fill:#1229b4}.next .k-light{fill:#5a74ff}
+.also{margin-top:48px;padding-top:24px;border-top:1px solid var(--line);font-size:19px}
 .works{margin-top:32px}
 .works div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid var(--line)}
 .code{background:var(--night);color:#e8ebfb;border-radius:var(--round);overflow:hidden;border:1px solid light-dark(#0c1230,#2a3156)}
@@ -87,12 +96,12 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 2
 #toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;background:#0c1230;color:#fff;box-shadow:0 0 0 2px #fff;padding:12px 20px;border-radius:var(--round);font-weight:600;visibility:hidden}
 #toast.show{visibility:visible}
 
-@media(max-width:900px){.two,.blue .two{grid-template-columns:minmax(0,1fr)}.cases{grid-template-columns:repeat(2,minmax(0,1fr))}.gates{grid-template-columns:repeat(2,minmax(0,1fr))}.gates li,.gates li:first-child,.gates li:last-child{border-radius:var(--round)}}
+@media(max-width:900px){.two,.even,.blue .two{grid-template-columns:minmax(0,1fr)}.cases{grid-template-columns:repeat(2,minmax(0,1fr))}.gates{grid-template-columns:repeat(2,minmax(0,1fr))}.gates li,.gates li:first-child,.gates li:last-child{border-radius:var(--round)}}
 @media(max-width:640px){
   nav{display:none}
   .hero .wrap{grid-template-columns:minmax(0,1fr)}
   .pitch p{font-size:17px;margin-top:16px}
-  .cases{grid-template-columns:minmax(0,1fr);gap:28px}
+  .cases,.turn{grid-template-columns:minmax(0,1fr);gap:28px}
   .gates li{padding:14px}
   .works div{grid-template-columns:minmax(0,1fr);gap:2px}
   pre{padding:18px 16px;font-size:13.5px;min-height:0}
