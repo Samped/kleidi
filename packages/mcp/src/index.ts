@@ -1,21 +1,22 @@
+#!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { Kleidi } from "../../sdk/src/index.ts";
+import { join } from "node:path";
+import { Kleidi } from "@kleidi/sdk";
+import { dataDir, projectRoot } from "@kleidi/shared";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const secrets = dataDir(projectRoot());
 
 function wallet() {
-  const state = JSON.parse(readFileSync(join(root, ".secrets", "wallet.json"), "utf8"));
+  const state = JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
   return Kleidi.create({
     vaultAddress: state.vaultAddress,
     token: state.token,
     signerUrl: state.signerUrl ?? "http://127.0.0.1:8787",
-    signerToken: readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim(),
-    feePayerSecret: readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim(),
+    signerToken: readFileSync(join(secrets, "signer.token"), "utf8").trim(),
+    feePayerSecret: readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim(),
     recipients: state.recipients ?? [state.recipient],
     poolAddress: state.poolAddress,
     passportAddress: state.passportAddress,
