@@ -1,0 +1,28 @@
+{
+  "name": "@kleidi/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets an agent pay from a Kleidi vault",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "kleidi-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kleidi/sdk": "0.1.0",
+    "@kleidi/shared": "0.1.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
+  }
+}
