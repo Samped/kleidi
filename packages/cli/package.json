@@ -1,0 +1,30 @@
+{
+  "name": "@kleidi/cli",
+  "version": "0.1.0",
+  "description": "Command line tool for a Kleidi vault",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "kleidi": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kleidi/encoding": "0.1.0",
+    "@kleidi/sdk": "0.1.0",
+    "@kleidi/shared": "0.1.0",
+    "@kleidi/signer": "0.1.0",
+    "@noble/post-quantum": "0.8.1",
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}
