@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-/** Preview the homepage, or with --build copy it to site/dist for any static host. */
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+/** Preview the homepage and docs, or with --build copy it to site/dist for any static host. */
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildDocs } from "./docs-site.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const own = ["index.html", "site.css", "site.js", "dashboard.png"];
+const own = ["index.html", "site.css", "site.js", "docs.css", "docs.js", "dashboard.png"];
 // Kept in one place, with the dashboard.
 const shared = [
   "icon.svg",
@@ -25,12 +26,25 @@ if (process.argv.includes("--build")) {
     mkdirSync(dirname(join(out, name)), { recursive: true });
     copyFileSync(path, join(out, name));
   }
+  mkdirSync(join(out, "docs"));
+  for (const [name, text] of buildDocs()) writeFileSync(join(out, "docs", name), text);
   console.log("website built in site/dist");
 } else {
-  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
   const port = Number(process.env.PORT ?? 4750);
   createServer((req, res) => {
-    const name = new URL(req.url, "http://localhost").pathname.slice(1) || "index.html";
+    const name = new URL(req.url, "http://localhost").pathname.slice(1).replace(/^$|(?<=^docs\/)$/, "index.html");
+    if (name === "docs") return res.writeHead(302, { location: "/docs/" }).end();
+    if (name.startsWith("docs/")) {
+      try {
+        // Built again each time, so an edited guide shows after a reload.
+        const text = buildDocs().get(name.slice(5));
+        if (!text) return res.writeHead(404).end("not found");
+        return res.writeHead(200, { "content-type": types[extname(name)], "cache-control": "no-cache" }).end(text);
+      } catch (err) {
+        return res.writeHead(500, { "content-type": "text/plain" }).end(err.message);
+      }
+    }
     const path = files.get(name);
     if (!path) return res.writeHead(404).end("not found");
     res.writeHead(200, { "content-type": types[extname(name)] ?? "text/plain", "cache-control": "no-cache" });
