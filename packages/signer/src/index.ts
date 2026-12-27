@@ -31,6 +31,9 @@ export type PendingPayment = {
   handedOver?: boolean;
   /** What wallet.fetch needs to collect this purchase from the seller later. */
   purchase?: string;
+  /** Times in milliseconds. Missing on payments made before they were recorded. */
+  createdAt?: number;
+  confirmedAt?: number;
   status: "pending" | "submitted" | "confirmed" | "failed";
 };
 
@@ -282,6 +285,7 @@ export class KleidiSigner {
       commitmentHex: input.commitmentHex,
       handedOver: input.handedOver ? true : undefined,
       purchase: input.purchase,
+      createdAt: prior ? prior.createdAt : Date.now(),
       status: "pending",
     };
     records[input.requestId] = record;
@@ -333,6 +337,7 @@ export class KleidiSigner {
         throw err;
       }
     }
+    if (status === "confirmed" && rec.status !== "confirmed") rec.confirmedAt = Date.now();
     rec.status = status;
     if (txHash) rec.txHash = txHash;
     records[requestId] = rec;
