@@ -22,21 +22,114 @@ async function copy(text) {
   timer = setTimeout(() => $("toast").classList.remove("show"), 1600);
 }
 
-// ---------- keys ----------
+// ---------- the key that keeps changing ----------
+// Every design is a list of numbers of the same length, so any one can melt into any other.
 
-const fingerprint = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
-const key = keySvg("", "A one-time key that changes shape");
-$("key").append(key);
-key.cut(fingerprint());
-// Change the key a few times, then rest.
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  let turns = 0;
-  const turning = setInterval(() => {
-    if (document.hidden) return;
-    key.cut(fingerprint());
-    if (++turns === 8) clearInterval(turning);
-  }, 2800);
+const POINTS = 144;
+const round = (r) => () => r;
+const boxy = (r, n) => (t) => r / (Math.abs(Math.cos(t)) ** n + Math.abs(Math.sin(t)) ** n) ** (1 / n);
+const sides = (r, count) => (t) => {
+  const part = (Math.PI * 2) / count;
+  const at = (((t % part) + part) % part) - part / 2;
+  return (r * Math.cos(part / 2)) / Math.cos(at);
+};
+const petals = (r, depth, count) => (t) => r + depth * Math.cos(count * (t - Math.PI));
+const slot = (w, high) => (t) => (w * high) / Math.hypot(high * Math.cos(t), w * Math.sin(t));
+
+const flat = Array(13).fill(0);
+const designs = [
+  { bow: boxy(122, 4), hole: round(42), top: 96, low: 168, teeth: [0.1, 0.5, 0.2, 0.9, 0.7, 0.1, 0.4, 0.8, 0.3, 1, 0.5, 0.3, 0], crown: flat },
+  { bow: petals(98, 34, 3), hole: round(27), top: 110, low: 154, teeth: [0, 0, 0, 0, 0, 0, 0, 0, 1.75, 1.75, 0.3, 1.75, 0], crown: flat },
+  { bow: sides(136, 6), hole: sides(46, 6), top: 100, low: 166, teeth: [0.2, 0.8, 0.3, 0.6, 0.1, 0.9, 0.5, 0.2, 0.7, 0.3, 0.8, 0.4, 0], crown: [0.6, 0.1, 0.8, 0.3, 0.5, 0.9, 0.2, 0.7, 0.4, 0.8, 0.3, 0.6, 0] },
+  { bow: round(124), hole: slot(20, 62), top: 92, low: 172, teeth: [0, 0.3, 0.6, 0.9, 0.6, 0.3, 0, 0.3, 0.6, 0.9, 0.6, 0.3, 0], crown: flat },
+  { bow: petals(114, 11, 8), hole: boxy(36, 4), top: 100, low: 160, teeth: [0, 0, 1.2, 1.2, 0, 0, 1.2, 1.2, 0, 0, 1.2, 1.2, 0], crown: flat },
+  { bow: boxy(142, 1.3), hole: boxy(48, 1.3), top: 106, low: 160, teeth: [0, 0, 0, 0, 0, 1.5, 0.4, 1.5, 0.4, 1.5, 0.4, 1.5, 0], crown: [0, 0, 0, 0, 0, 1.1, 0.2, 1.1, 0.2, 1.1, 0.2, 1.1, 0] },
+];
+// Face, lit edge, shaded edge.
+const colours = [
+  ["#ffcf33", "#ffe78f", "#dea200"],
+  ["#ff6f5e", "#ffa99e", "#cf4030"],
+  ["#ffffff", "#ffffff", "#b9c4f5"],
+  ["#4fe3a8", "#a5f5d3", "#1fae78"],
+  ["#ff9fd6", "#ffd0ec", "#d964a8"],
+];
+
+const ring = (fn) => Array.from({ length: POINTS }, (_, i) => fn((i / POINTS) * Math.PI * 2));
+const numbers = (d) => [...ring(d.bow), ...ring(d.hole), ...d.teeth, ...d.crown, d.top, d.low];
+
+function outline(radii, x, y) {
+  return `M${radii.map((r, i) => {
+    const t = (i / POINTS) * Math.PI * 2;
+    return `${(x + r * Math.cos(t)).toFixed(1)} ${(y + r * Math.sin(t)).toFixed(1)}`;
+  }).join("L")}Z`;
 }
+function shapes(n) {
+  const rest = n.slice(POINTS * 2);
+  const [top, low] = rest.slice(26);
+  const edge = (depths, y, way) => depths.map((depth, i) => {
+    const x = 344 + i * 48;
+    return [`${x} ${(y + way * depth * 60).toFixed(1)}`, `${x + 30} ${(y + way * depth * 60).toFixed(1)}`];
+  }).flat();
+  return {
+    bow: outline(n.slice(0, POINTS), 140, 133) + outline(n.slice(POINTS, POINTS * 2), 96, 133),
+    blade: `M186 ${top}L${edge(rest.slice(13, 26), top, -1).join("L")}L960 ${top}L1000 133L960 ${low}L${edge(rest.slice(0, 13), low, 1).reverse().join("L")}L186 ${low}Z`,
+  };
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const art = document.createElementNS(NS, "svg");
+art.setAttribute("viewBox", "60 -315 890 910");
+art.setAttribute("role", "img");
+art.setAttribute("aria-label", "A key that keeps changing its shape and colour");
+const layers = [["m-cast", 26, 34], ["m-shade", 5, 13], ["m-light", -4, -8], ["m-body", 0, 0]].map(([cls, x, y]) => {
+  const group = document.createElementNS(NS, "g");
+  group.setAttribute("class", cls);
+  group.setAttribute("transform", `translate(${x} ${y}) rotate(-45 505 133)`);
+  const paths = ["bow", "blade"].map((name) => {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("fill-rule", name === "bow" ? "evenodd" : "nonzero");
+    group.append(path);
+    return path;
+  });
+  art.append(group);
+  return paths;
+});
+$("key").append(art);
+
+let now = numbers(designs[0]);
+function paintKey() {
+  const { bow, blade } = shapes(now);
+  for (const [bowPath, bladePath] of layers) {
+    bowPath.setAttribute("d", bow);
+    bladePath.setAttribute("d", blade);
+  }
+}
+paintKey();
+
+function change(turn) {
+  const from = now;
+  const to = numbers(designs[turn % designs.length]);
+  const colour = colours[turn % colours.length];
+  ["--k", "--kl", "--ks"].forEach((name, i) => art.style.setProperty(name, colour[i]));
+  const start = performance.now();
+  const frame = (time) => {
+    const t = Math.min(1, Math.max(0, (time - start) / 900));
+    const ease = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    now = from.map((value, i) => value + (to[i] - value) * ease);
+    paintKey();
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let turn = 0;
+  let visible = true;
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(art);
+  setInterval(() => visible && !document.hidden && change(++turn), 2400);
+}
+
+// ---------- how one key hands over to the next ----------
 
 for (const [id, print] of [["k-used", "9c2f70d1b84e3a65"], ["k-now", "4be7a1903cf582d6"], ["k-next", "d15830e6fa94c27b"]]) {
   $(id).append(keySvg(print.repeat(4)));
