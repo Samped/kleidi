@@ -80,7 +80,7 @@ A challenge covers one method and URL, including the query string. It does not c
 
 ## More than one server, or restarts
 
-By default, open challenges and used payments are kept in memory. A restart cancels open challenges, and a buyer who had just paid would not be served. With several servers, a buyer could reach one that did not issue the challenge.
+By default, open challenges and used payments are kept in memory. A restart cancels open challenges, and a buyer who had paid but not yet collected cannot be served. With several servers, a buyer could reach one that did not issue the challenge.
 
 To fix both, set `secret` and `store` together:
 
@@ -102,9 +102,11 @@ requirePayment({
 });
 ```
 
-`tx_hash` must be the table's primary key. You can delete rows older than `ttlSeconds` plus a minute.
+`tx_hash` must be the table's primary key. Keep each row for at least two days. A buyer who paid in time can collect for 24 hours after the offer ends, for example after your server was down.
 
-A payment is marked used just before your handler runs. If the handler then fails, the buyer has paid and cannot reuse that payment, so log `payment.txHash` and decide how you handle refunds.
+If the server cannot check a payment, it fails without using the payment up. Kleidi wallets then try again for about 40 seconds, and can collect later with the same `requestId`.
+
+A payment is marked used just before your handler runs. If the handler then fails, or the connection drops while it answers, the buyer has paid and cannot reuse that payment, so log `payment.txHash` and decide how you handle refunds.
 
 ## Other frameworks
 
