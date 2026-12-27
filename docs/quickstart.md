@@ -88,6 +88,7 @@ If the API asks for payment, the wallet pays once and repeats the request. It ne
 ## Next
 
 - [Connect an agent framework](agents.md)
+- [Pay x402 sellers](x402.md)
 - [Charge for your own API](sellers.md)
 - [Test without a network](local-mode.md)
 - [Change limits, network, and other settings](configuration.md)
