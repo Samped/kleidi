@@ -801,6 +801,45 @@ export class Kleidi {
     return scValToNative(sim.result.retval);
   }
 
+  /** Every lane, with its next one-time key and today's budget. */
+  async lanes() {
+    const ids = await this.existingLanes();
+    return Promise.all(
+      ids.map(async (laneId) => {
+        const lane = await this.lane(laneId);
+        return {
+          laneId,
+          step: Number(lane.step),
+          keyHash: hexBytes(lane.key_hash) as string,
+          budget: BigInt(lane.budget),
+          spentToday: Number(lane.spent_day) === Math.floor(Date.now() / 86_400_000) ? BigInt(lane.spent) : 0n,
+        };
+      }),
+    );
+  }
+
+  /** What the vault counts against its daily limit right now. */
+  async spentLastDay(): Promise<bigint> {
+    const tx = new TransactionBuilder(await this.feeAccount(), {
+      fee: BASE_FEE,
+      networkPassphrase: this.passphrase,
+    })
+      .addOperation(
+        Operation.invokeContractFunction({
+          contract: this.cfg.vaultAddress,
+          function: "rolling_spend_view",
+          args: [],
+        }),
+      )
+      .setTimeout(60)
+      .build();
+    const sim = await this.server.simulateTransaction(tx);
+    if (!rpc.Api.isSimulationSuccess(sim) || !sim.result?.retval) {
+      throw mapContractError(String((sim as any).error ?? "spending lookup failed"));
+    }
+    return BigInt(scValToNative(sim.result.retval));
+  }
+
   async receipt(requestId: string) {
     const data = await this.signer(`/receipt/${encodeURIComponent(requestId)}`);
     const receipt = data.receipt;
