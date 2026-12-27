@@ -114,7 +114,8 @@ Owner and guardian actions are separate from agent tools.
 Policy, recovery, and key export are not available through the agent interface.`);
 }
 
-main().catch((err) => {
+// snarkjs keeps worker threads open after a proof, so exit explicitly.
+main().then(() => process.exit(0), (err) => {
   console.error(err.code ? `${err.code}: ${err.message}` : err.message ?? err);
   process.exit(1);
 });
