@@ -1136,6 +1136,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kleidi-passport"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "kleidi-pool"
 version = "0.1.0"
 dependencies = [
