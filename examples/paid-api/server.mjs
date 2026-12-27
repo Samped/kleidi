@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Kleidi } from "../../packages/sdk/src/index.ts";
+import { consumeReceipt, receiptPays } from "../../packages/shared/src/index.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const state = JSON.parse(readFileSync(join(root, ".secrets", "wallet.json"), "utf8"));
@@ -18,6 +19,8 @@ const wallet = await Kleidi.create({
   signerToken: readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim(),
   feePayerSecret: readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim(),
   recipients: state.recipients ?? [state.recipient],
+  poolAddress: state.poolAddress,
+  passportAddress: state.passportAddress,
 });
 
 const PRICE = 1000000n;
@@ -43,9 +46,14 @@ createServer(async (req, res) => {
     return;
   }
   const receipt = await wallet.receipt(String(requestId));
-  if (!receipt || receipt.status !== "confirmed" || receipt.to !== state.recipient) {
+  if (!receiptPays(receipt, state.recipient, PRICE)) {
     res.writeHead(402, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "payment not confirmed" }));
+    return;
+  }
+  if (!consumeReceipt(join(root, ".secrets", "paid-api"), String(requestId))) {
+    res.writeHead(409, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "receipt already used" }));
     return;
   }
   res.writeHead(200, { "content-type": "application/json" });
