@@ -61,6 +61,9 @@ const NETWORKS: Record<string, { passphrase: string; rpcUrl: string; friendbotUr
   },
 };
 
+/** The same for USDC, which also has 7 decimals on Stellar. */
+export const usdc = xlm;
+
 /** Circle's USDC, the usual currency of x402 sellers. */
 const USDC: Record<string, string> = {
   testnet: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -91,7 +94,7 @@ export function resolveNetwork(opts: NetworkOptions = {}) {
 /** Convert an amount such as "0.1" XLM to stroops, the unit used everywhere else. */
 export function xlm(amount: string): bigint {
   const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
-  if (!match) throw new Error(`"${amount}" is not an XLM amount with up to 7 decimals`);
+  if (!match) throw new Error(`"${amount}" is not an amount with up to 7 decimals`);
   return BigInt(match[1]!) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0"));
 }
 
