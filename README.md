@@ -17,6 +17,7 @@ await wallet.pay({ to: "G...", amount: xlm("0.1"), requestId: "order-1001" });
 | --- | --- |
 | [Quickstart](docs/quickstart.md) | Create a wallet and make a payment in five minutes |
 | [Connect an agent](docs/agents.md) | Claude Agent SDK, OpenAI Agents SDK, LangChain, Vercel AI SDK, and MCP clients |
+| [Pay x402 sellers](docs/x402.md) | Buy from any approved x402 seller on Stellar testnet |
 | [Charge for an API](docs/sellers.md) | Add a price to a route |
 | [Test without a network](docs/local-mode.md) | Unit tests and offline development |
 | [Configuration](docs/configuration.md) | Limits, lanes, network, RPC server, and environment variables |
@@ -129,8 +130,8 @@ See [ENCODING.md](ENCODING.md). Rust and TypeScript must keep matching vectors.
 - Testnet only
 - Fee payer and source account still use Ed25519
 - A stolen master seed can derive every future lane key
-- The seller package uses its own payment headers, not the x402 standard
-- x402 public facilitators may still reject smart-account payments
+- Kleidi can pay x402 sellers, but `@kleidi/seller` uses its own headers and cannot be paid by other x402 wallets
+- A vault holds one token, so an XLM vault cannot pay a USDC seller
 - Independent review is required before real money
 - Passport proofs use BN254 Groth16 and are not quantum-resistant
 - The local passport setup is not a production trusted ceremony
