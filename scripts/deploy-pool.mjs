@@ -8,15 +8,17 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Address, Keypair, Networks, hash as sha256, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { networkIdFromPassphrase, ownerMessage } from "../packages/encoding/src/index.ts";
+import { networkIdFromPassphrase, ownerMessage, policyExtra } from "../packages/encoding/src/index.ts";
+import { ensureIdentity, stellarArgs } from "./stellar-source.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const secrets = join(root, ".secrets");
 
 function run(cmd, args) {
-  return execFileSync(cmd, args, {
+  const finalArgs = cmd === "stellar" ? stellarArgs(root, args) : args;
+  return execFileSync(cmd, finalArgs, {
     encoding: "utf8",
     cwd: root,
     env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
@@ -40,6 +42,8 @@ function curlFriendbot(addr) {
 
 const wallet = JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
 const deployer = Keypair.fromSecret(readFileSync(join(secrets, "deployer.secret"), "utf8").trim());
+const feePayer = Keypair.fromSecret(readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim());
+ensureIdentity(root, "kleidi-deployer", join(secrets, "deployer.secret"));
 curlFriendbot(deployer.publicKey());
 
 run("stellar", ["contract", "build", "--manifest-path", "contracts/pool/Cargo.toml"]);
@@ -50,7 +54,7 @@ const wasmHash = lastLine(
     "--wasm",
     "target/wasm32v1-none/release/kleidi_pool.wasm",
     "--source-account",
-    deployer.secret(),
+    "kleidi-deployer",
     "--network",
     "testnet",
   ]),
@@ -76,7 +80,7 @@ const deployed = lastLine(
     "--wasm-hash",
     wasmHash,
     "--source-account",
-    deployer.secret(),
+    "kleidi-deployer",
     "--network",
     "testnet",
     "--salt",
@@ -87,7 +91,7 @@ const deployed = lastLine(
     "--denomination",
     "1000000",
     "--recipients",
-    JSON.stringify([wallet.recipient]),
+    JSON.stringify([wallet.recipient, feePayer.publicKey()]),
   ]),
 );
 if (!deployed.includes(poolAddress) && deployed.trim() !== poolAddress) {
@@ -97,21 +101,7 @@ if (!deployed.includes(poolAddress) && deployed.trim() !== poolAddress) {
 curlFriendbot(poolAddress);
 
 const recipients = [wallet.recipient, poolAddress];
-const policy = xdr.ScVal.scvMap([
-  new xdr.ScMapEntry({
-    key: xdr.ScVal.scvSymbol("daily_limit"),
-    val: nativeToScVal("200000000", { type: "i128" }),
-  }),
-  new xdr.ScMapEntry({
-    key: xdr.ScVal.scvSymbol("max_payment"),
-    val: nativeToScVal("50000000", { type: "i128" }),
-  }),
-  new xdr.ScMapEntry({
-    key: xdr.ScVal.scvSymbol("recipients"),
-    val: xdr.ScVal.scvVec(recipients.map((addr) => Address.fromString(addr).toScVal())),
-  }),
-]);
-const extra = sha256(policy.toXDR());
+const extra = policyExtra({ recipients, maxPayment: 50000000n, dailyLimit: 200000000n });
 const status = JSON.parse(
   lastLine(
     run("stellar", [
@@ -120,7 +110,7 @@ const status = JSON.parse(
       "--id",
       wallet.vaultAddress,
       "--source-account",
-      deployer.secret(),
+      "kleidi-deployer",
       "--network",
       "testnet",
       "--",
@@ -153,7 +143,7 @@ run("stellar", [
   "--id",
   wallet.vaultAddress,
   "--source-account",
-  deployer.secret(),
+  "kleidi-deployer",
   "--network",
   "testnet",
   "--",
@@ -168,6 +158,60 @@ run("stellar", [
   Buffer.from(owner.publicKey).toString("hex"),
   "--owner_sig",
   Buffer.from(sig).toString("hex"),
+]);
+
+const poolNonce = JSON.parse(
+  lastLine(
+    run("stellar", [
+      "contract",
+      "invoke",
+      "--id",
+      wallet.vaultAddress,
+      "--source-account",
+      "kleidi-deployer",
+      "--network",
+      "testnet",
+      "--",
+      "status",
+    ]),
+  ),
+).owner_nonce;
+const poolExtra = Buffer.concat([
+  Buffer.from(poolAddress, "utf8"),
+  (() => {
+    const buf = Buffer.alloc(16);
+    buf.writeBigUInt64BE(0n, 0);
+    buf.writeBigUInt64BE(1000000n, 8);
+    return buf;
+  })(),
+]);
+const poolMessage = ownerMessage({
+  domain: "kleidi-pool",
+  networkId: networkIdFromPassphrase(Networks.TESTNET),
+  vaultAddress: wallet.vaultAddress,
+  nonce: Number(poolNonce),
+  extra: poolExtra,
+});
+const poolSig = ml_dsa65.sign(poolMessage, owner.secretKey, { context: new Uint8Array() });
+run("stellar", [
+  "contract",
+  "invoke",
+  "--id",
+  wallet.vaultAddress,
+  "--source-account",
+  "kleidi-deployer",
+  "--network",
+  "testnet",
+  "--",
+  "set_pool",
+  "--pool",
+  poolAddress,
+  "--denomination",
+  "1000000",
+  "--owner_public_key",
+  Buffer.from(owner.publicKey).toString("hex"),
+  "--owner_sig",
+  Buffer.from(poolSig).toString("hex"),
 ]);
 
 wallet.poolAddress = poolAddress;
