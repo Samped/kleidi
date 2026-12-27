@@ -38,7 +38,7 @@ assert.equal(await withHost(`localhost:${port}`), 200);
 const page = await fetch(base);
 assert.match(await page.text(), /<title>Kleidi wallet/);
 assert.match(page.headers.get("content-security-policy"), /default-src 'none'/);
-for (const file of ["app.js", "key.js", "app.css", "icon.svg", "fonts/instrument-sans.woff2", "fonts/jetbrains-mono.woff2"]) {
+for (const file of ["app.js", "key.js", "app.css", "icon.svg", "fonts/geist.woff2", "fonts/geist-mono.woff2"]) {
   assert.equal((await fetch(`${base}/${file}`)).status, 200, file);
 }
 for (const file of ["../package.json", "%2e%2e/package.json", ".secrets/wallet.json", "fonts"]) {
