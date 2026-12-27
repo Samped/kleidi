@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { Address, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Address, StrKey, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
+export { RpcUnavailableError, openRpc } from "./rpc.ts";
 
 export const PUBLIC_KEY_LEN = 1952;
 export const SIGNATURE_LEN = 3309;
@@ -200,4 +201,26 @@ export function signatureScVal(opts: {
         }),
     ),
   );
+}
+
+/** Token transfers in a transaction. The token is the contract that really emitted the event. */
+export function readTransfers(
+  events: xdr.ContractEvent[][],
+): Array<{ token: string; from: string; to: string; amount: bigint }> {
+  const transfers = [];
+  for (const event of events.flat()) {
+    const { topics, data } = event.body.v0;
+    if (!event.contractId || topics.length < 3) continue;
+    if (scValToNative(topics[0]!) !== "transfer") continue;
+    const raw = scValToNative(data);
+    const amount = raw && typeof raw === "object" && "amount" in raw ? raw.amount : raw;
+    if (typeof amount !== "bigint") continue;
+    transfers.push({
+      token: StrKey.encodeContract(Buffer.from(event.contractId.value)),
+      from: String(scValToNative(topics[1]!)),
+      to: String(scValToNative(topics[2]!)),
+      amount,
+    });
+  }
+  return transfers;
 }
