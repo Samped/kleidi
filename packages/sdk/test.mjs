@@ -15,6 +15,19 @@ for (const [number, code] of [
   assert.equal(mapContractError(`HostError: Error(Contract, #${number})`).code, code);
 }
 
+// Shape of a real testnet rejection: the vault's reason is only in the diagnostic events.
+const rejection = mapContractError(
+  JSON.stringify({
+    events: [
+      { event: { body: { v0: { topics: [{ symbol: "error" }, { error: { contract: 4 } }] } } } },
+      { event: { body: { v0: { topics: [{ symbol: "error" }, { error: { auth: "invalid_action" } }] } } } },
+    ],
+    error: "HostError: Error(Auth, InvalidAction)",
+  }),
+);
+assert.equal(rejection.code, "RECIPIENT_NOT_ALLOWED");
+assert.ok(rejection.message.length < 200);
+
 const vaultAddress = "CDXKUISV5VMUH552IVGMVORKHSFIVJWVW3N556LNKWJUWQQCQLZ5OZSN";
 const token = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const to = "GBK7SNST2SCLXQBDRYFPK5X6XCOO23VUA4OIFZKQ4E765MG5L62SPNU2";
