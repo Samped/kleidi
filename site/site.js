@@ -162,16 +162,21 @@ if (!still) {
 }
 
 // ---------- the contract changing its key ----------
-// The lines are from __check_auth in contracts/vault/src/lib.rs, with the other checks left out.
+// The lines are from __check_auth in contracts/vault/src/lib.rs, shortened. The order is the same.
 
 const contract = [
-  "// the key must be the one the vault expects",
-  "if key_hash(&signature.public_key) != lane.key_hash {",
-  "    return Err(Error::BadKey);",
-  "}",
+  "// the owner can stop everything",
+  "if frozen { return Err(Error::Frozen); }",
   "",
-  "// one post-quantum signature covers the payment",
-  "// and the fingerprint of the next key",
+  "// only the current key works",
+  "if key_hash(&signature.public_key) != lane.key_hash { return Err(Error::BadKey); }",
+  "",
+  "// the owner's limits",
+  "if !recipient_allowed(&to) { return Err(Error::RecipientNotAllowed); }",
+  "if amount > max_payment { return Err(Error::LimitExceeded); }",
+  "if rolling_spend() + amount > daily_limit { return Err(Error::DailyLimitExceeded); }",
+  "",
+  "// one post-quantum signature covers the payment and the next key",
   "verify_mldsa(&signature.public_key, &message, &signature.sig);",
   "",
   "// change the key",
@@ -200,7 +205,7 @@ function spin(id, text) {
   }, 45));
 }
 
-const vault = { step: 17, key: fingerprint(), next: fingerprint(), old: [fingerprint(), fingerprint()] };
+const vault = { step: 17, key: fingerprint(), next: fingerprint(), spent: 42, old: [fingerprint(), fingerprint()] };
 function mark(kind, ...numbers) {
   lines.forEach((line, i) => { line.className = numbers.includes(i) ? `line ${kind}` : "line"; });
 }
@@ -214,59 +219,79 @@ function result(text, kind = "") {
 function old() {
   $("m-old").replaceChildren(...vault.old.slice(-2).map((print) => el("li", print)));
 }
-function incoming(who, amount, signer, next) {
+function incoming(who, to, amount, signer) {
   $("who").textContent = who;
   $("who").className = who === "Payment" ? "" : "thief";
+  $("m-to").textContent = to;
   $("m-amount").textContent = amount;
   $("m-signer").textContent = signer;
-  $("m-next").textContent = next;
+  $("m-next").textContent = vault.next;
+}
+function spent() {
+  $("m-spent").textContent = `${(vault.spent / 10).toFixed(2)} of 20 USDC`;
 }
 
 const scenes = [
   () => {
-    incoming("Payment", "0.10 USDC", vault.key, vault.next);
-    mark("on", 1);
+    incoming("Payment", "weather-api", "0.10 USDC", vault.key);
+    mark("on", 1, 4);
     say(0);
-    result("the key matches");
+    result("not frozen, and the key matches");
   },
   () => {
-    mark("on", 7);
+    mark("on", 7, 8, 9);
+    say(1);
+    result("inside every limit");
+  },
+  () => {
+    mark("on", 12);
+    say(0);
     result("the signature is valid");
   },
   () => {
     vault.old.push(vault.key);
     old();
-    mark("on", 10);
-    say(1);
+    mark("on", 15);
+    say(2);
     result(`key ${vault.step} is retired`);
   },
   () => {
     vault.key = vault.next;
     vault.next = fingerprint();
     vault.step += 1;
+    vault.spent = vault.spent > 180 ? 42 : vault.spent + 1;
     spin("m-key", vault.key);
     $("m-step").textContent = vault.step;
-    mark("on", 11, 12);
-    say(2);
+    spent();
+    mark("on", 16, 17);
+    say(3);
     result("Ok(()), paid", "good");
   },
   () => {
-    incoming("A thief with the old key", "5.00 USDC", vault.old.at(-1), "0000dead…beef");
-    mark("on", 1);
-    say(1);
-    result("the key does not match");
-  },
-  () => {
-    mark("bad", 1, 2);
+    incoming("A thief with the old key", "weather-api", "0.10 USDC", vault.old.at(-1));
+    mark("bad", 4);
+    say(2);
     result("Err(BadKey), nothing paid", "bad");
   },
+  () => {
+    incoming("A tricked agent", "stranger", "1.00 USDC", vault.key);
+    mark("bad", 7);
+    say(1);
+    result("Err(RecipientNotAllowed), nothing paid", "bad");
+  },
+  () => {
+    incoming("An agent that got it wrong", "weather-api", "50.00 USDC", vault.key);
+    mark("bad", 8);
+    result("Err(LimitExceeded), nothing paid", "bad");
+  },
 ];
+spent();
 old();
 $("m-step").textContent = vault.step;
 $("m-key").textContent = vault.key;
 if (still) {
   // No movement: show the moment after the key has changed.
-  scenes.slice(0, 4).forEach((scene) => scene());
+  scenes.slice(0, 5).forEach((scene) => scene());
   $("pause").hidden = true;
 } else {
   let scene = 0;
@@ -278,7 +303,7 @@ if (still) {
     if (!visible || paused || document.hidden) return;
     scene = (scene + 1) % scenes.length;
     scenes[scene]();
-  }, 2000);
+  }, 2300);
   $("pause").addEventListener("click", () => {
     paused = !paused;
     $("pause").textContent = paused ? "play" : "pause";
