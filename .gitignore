@@ -9,3 +9,4 @@ circuits/build/
 circuits/ptau/
 .secrets/passport/
 .secrets/pool/
+packages/*/dist/
