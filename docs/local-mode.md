@@ -44,4 +44,4 @@ KLEIDI_LOCAL=shop,bookstore npx --no kleidi-mcp
 
 ## What it does not cover
 
-Local mode copies the recipient list, payment limit, daily limit, balance, freeze, and duplicate checks. It does not run the contract, and has no lanes, recovery, private pool, or passport. Its daily limit covers the last 24 hours. Test on testnet before you rely on a change.
+Local mode copies the recipient list, payment limit, daily limit, balance, freeze, and duplicate checks. It does not run the contract, cannot pay x402 sellers, and has no lanes, recovery, private pool, or passport. Its daily limit covers the last 24 hours. Test on testnet before you rely on a change.
