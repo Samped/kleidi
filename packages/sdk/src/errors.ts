@@ -30,10 +30,15 @@ const VAULT_ERRORS: Record<number, KleidiErrorCode> = {
 };
 
 export function mapContractError(raw: string): KleidiError {
-  const numbers = [...raw.matchAll(/#(\d+)\b/g)].map((match) => Number(match[1]));
+  // A rejection inside __check_auth surfaces as Error(Auth, InvalidAction). The vault's own
+  // error number is then only in the diagnostic events, as {"error":{"contract":4}}.
+  const numbers = [...raw.matchAll(/#(\d+)\b|"error":\{"contract":(\d+)\}/g)].map((match) =>
+    Number(match[1] ?? match[2]),
+  );
   if (numbers.length) {
-    const known = numbers.find((n) => VAULT_ERRORS[n]);
-    return new KleidiError(known === undefined ? "UNKNOWN" : VAULT_ERRORS[known]!, raw);
+    const number = numbers.find((n) => VAULT_ERRORS[n]) ?? numbers[0]!;
+    const code = VAULT_ERRORS[number] ?? "UNKNOWN";
+    return new KleidiError(code, `rejected on chain with contract error #${number} (${code})`);
   }
   const text = raw.toLowerCase();
   if (text.includes("recipient")) return new KleidiError("RECIPIENT_NOT_ALLOWED", raw);
