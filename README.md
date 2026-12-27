@@ -109,13 +109,15 @@ These are design facts to include in your risk assessment.
 
 You need Node.js 22 or newer. Setup deploys a prebuilt contract, so you do not need Rust or the Stellar CLI.
 
-The packages are not on npm yet. From a clone of this repository:
-
 ```bash
-npm install
-npm run cli -- init   # creates keys, deploys a vault, adds test funds, starts the signer
-npm run ui            # opens the dashboard
+mkdir my-agent && cd my-agent
+npm init -y && npm pkg set type=module
+npm install kleidi @kleidi/sdk
+npx kleidi init   # creates keys, deploys a vault, adds test funds, starts the signer
+npx kleidi ui     # opens the dashboard
 ```
+
+Keys are saved in `.secrets`. Add that folder to `.gitignore` before you commit anything.
 
 [![The Kleidi dashboard in demo mode](site/dashboard.png)](docs/dashboard.md)
 
@@ -152,7 +154,7 @@ The [private pool and passport](docs/pool-and-passport.md) are experimental and 
 | Replace every payment key | `kleidi recover` | 2 of 3 guardians |
 | Stop a recovery | `kleidi cancel-recovery` | Owner |
 
-From a clone, run them as `npm run cli -- <command>`. `set-policy` replaces the whole recipient list, so include every address you want to keep. The incident steps are in [Freeze and recover](docs/recovery.md).
+Run them with `npx`, or with `npm run cli -- <command>` in a clone of this repository. `set-policy` replaces the whole recipient list, so include every address you want to keep. The incident steps are in [Freeze and recover](docs/recovery.md).
 
 ## Documentation
 
@@ -166,6 +168,8 @@ From a clone, run them as `npm run cli -- <command>`. `set-policy` replaces the 
 To read them as a website with search, run `npm run site` and open http://127.0.0.1:4750/docs/.
 
 ## Development
+
+Clone the repository and run `npm install`. Then `npm run cli -- <command>` runs the command line from source, and `npm run ui` opens the dashboard.
 
 Contract work also needs Rust 1.92 or newer with the `wasm32v1-none` target, and Stellar CLI 30 or newer.
 
@@ -206,7 +210,7 @@ Kleidi is a **testnet preview**, version 0.1.0.
 | --- | --- |
 | Network | Stellar testnet. Mainnet is blocked in code |
 | Independent security audit | Not done. Required before use with real funds |
-| npm packages | Not published |
+| npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.0 |
 | Private pool and passport | Experimental. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
 
 ## License

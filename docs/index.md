@@ -15,8 +15,6 @@ npx kleidi ui
 
 The first command makes a wallet with test money. The second opens a [dashboard](dashboard.md) where you can make a payment and copy the code for it. The [quickstart](quickstart.md) explains each step.
 
-> **Not on npm yet?** From a clone of the repository, run `npm install` once, then use `npm run cli -- <command>` wherever the docs say `npx kleidi <command>`.
-
 ## Find your guide
 
 | You want to | Read |
