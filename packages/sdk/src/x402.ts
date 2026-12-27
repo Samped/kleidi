@@ -5,34 +5,68 @@
  * payments when extra events appear. Kleidi's vault emits no events in
  * __check_auth. The recipient must still be approved on-chain.
  *
- * This adapter pays a 402 challenge by sending a vault payment to the listed
- * recipient, then retries the API with the receipt requestId.
+ * This adapter pays a 402 challenge only when the caller pins the expected
+ * recipient, amount, and network.
  */
 import { Kleidi } from "./index.ts";
 
+export type PaidChallenge = {
+  amount: string;
+  recipient: string;
+  network?: string;
+};
+
+export type ExpectedPayment = {
+  recipient: string;
+  amount: bigint;
+  network?: string;
+};
+
+function assertChallenge(challenge: PaidChallenge, expected: ExpectedPayment) {
+  if (challenge.recipient !== expected.recipient) {
+    throw new Error("402 recipient does not match the expected payee");
+  }
+  if (BigInt(challenge.amount) !== expected.amount) {
+    throw new Error("402 amount does not match the expected price");
+  }
+  const network = expected.network ?? "stellar:testnet";
+  if (challenge.network && challenge.network !== network) {
+    throw new Error("402 network does not match the expected network");
+  }
+}
+
 export async function payX402Challenge(
   wallet: Kleidi,
-  challenge: { amount: string; recipient: string },
+  challenge: PaidChallenge,
   requestId: string,
+  expected: ExpectedPayment,
 ) {
+  assertChallenge(challenge, expected);
   return wallet.pay({
-    to: challenge.recipient,
-    amount: BigInt(challenge.amount),
+    to: expected.recipient,
+    amount: expected.amount,
     requestId,
+    quotedPrice: expected.amount,
   });
 }
 
-export async function fetchPaid(wallet: Kleidi, url: string, requestId: string) {
+export async function fetchPaid(
+  wallet: Kleidi,
+  url: string,
+  requestId: string,
+  expected: ExpectedPayment,
+) {
   const first = await fetch(url);
   if (first.status !== 402) return first;
   const challenge = await first.json();
-  await payX402Challenge(wallet, challenge, requestId);
+  await payX402Challenge(wallet, challenge, requestId, expected);
   return fetch(url, { headers: { "x-request-id": requestId } });
 }
 
 export async function fetchPassportPaid(
   wallet: Kleidi,
   url: string,
+  expected: ExpectedPayment,
   policy = "verified-business",
 ) {
   const challengeRes = await fetch(url);
@@ -50,11 +84,12 @@ export async function fetchPassportPaid(
   const unpaid = await fetch(url, { headers });
   const unpaidBody = await unpaid.json();
   if (unpaid.status !== 402) return { status: unpaid.status, body: unpaidBody };
+  assertChallenge(unpaidBody, expected);
   await wallet.pay({
-    to: unpaidBody.recipient,
-    amount: BigInt(unpaidBody.amount),
+    to: expected.recipient,
+    amount: expected.amount,
     requestId,
-    quotedPrice: BigInt(unpaidBody.amount),
+    quotedPrice: expected.amount,
     requestBody: requestId,
   });
   const served = await fetch(url, { headers });
