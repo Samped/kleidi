@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kleidi agent wallet</title>
-<meta name="description" content="A wallet for AI agents on Stellar. The agent can pay, but only the addresses you approve and only up to your limits.">
+<meta name="description" content="A quantum-resistant wallet for AI agents on Stellar. Every payment is signed with a new one-time key, and a used key never works again.">
 <link rel="icon" href="icon.svg">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
@@ -12,34 +12,47 @@
 <body>
 <header class="top"><div class="wrap">
   <a class="logo" href="#top"><img src="icon.svg" alt="" width="32" height="32">Kleidi</a>
-  <nav aria-label="Main"><a href="#code">Code</a><a href="#dashboard">Dashboard</a><a href="#safety">Safety</a></nav>
+  <nav aria-label="Main"><a href="#rotation">How it works</a><a href="#code">Code</a><a href="#dashboard">Dashboard</a><a href="#safety">Safety</a></nav>
   <a class="btn brass" href="#start">Get started</a>
 </div></header>
 
 <main id="top">
 <section class="hero"><div class="wrap">
   <div class="pitch">
-    <h1>A wallet for AI agents, with limits they can’t break</h1>
-    <p>Your agent can pay, but only the addresses you approve and only up to your limits. A contract on Stellar checks every payment, so a tricked agent can’t talk its way past.</p>
+    <h1>The agent wallet that changes its key after every payment</h1>
+    <p>Kleidi is a quantum-resistant vault on Stellar. A new post-quantum key signs each payment, and the contract retires it the moment it’s used. Steal a used key and you get nothing.</p>
   </div>
   <div class="keyart" id="key"></div>
 </div></section>
 
 <section class="play" aria-labelledby="play-title"><div class="wrap">
   <div class="ask">
-    <h2 id="play-title">You’re the agent. Try to break the rules.</h2>
+    <h2 id="play-title">Try to steal from it</h2>
     <div class="moves" id="moves"></div>
   </div>
   <ol class="gates" id="gates">
+    <li><h3>Fresh key</h3><p id="keyno">Key 1 is next</p></li>
     <li><h3>Approved address</h3><p>weather-api, image-studio</p></li>
     <li><h3>One payment</h3><p>Up to 5 USDC</p></li>
     <li><h3>Last 24 hours</h3><p id="spent">0 of 10 USDC used</p></li>
-    <li><h3>Fresh key</h3><p id="keyno">Key 1 is next</p></li>
   </ol>
-  <div class="verdict" aria-live="polite"><p id="verdict">Pick a payment above. Nothing real is spent here.</p><button type="button" class="link" id="reset" hidden>Start over</button></div>
+  <div class="verdict" aria-live="polite"><p id="verdict">Buy something first, then steal the key it used. Nothing real is spent here.</p><button type="button" class="link" id="reset" hidden>Start over</button></div>
 </div></section>
 
-<section class="band" id="code"><div class="wrap two">
+<section class="band" id="rotation"><div class="wrap">
+  <div class="two even">
+    <h2 class="big">One key, one payment, then it’s dead</h2>
+    <p>Most wallets use one key forever, so one leak can cost you everything. Kleidi’s payment key rotates by itself every time your agent pays.</p>
+  </div>
+  <ol class="turn">
+    <li class="used"><div id="k-used"></div><h3>The last key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
+    <li class="now"><div id="k-now"></div><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
+    <li class="next"><div id="k-next"></div><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
+  </ol>
+  <p class="also">Your rules sit on top. Even with the right key, the vault pays only addresses you approve, up to your limits. If you ever need to replace every key, two of your three guardians can do it.</p>
+</div></section>
+
+<section class="band tint" id="code"><div class="wrap two">
   <div>
     <h2 class="big">A few lines to pay for an API</h2>
     <p>Use the SDK in your own code, or hand the wallet to an agent as a set of tools. When an API answers “payment required”, Kleidi pays once and brings back the reply.</p>
@@ -68,7 +81,7 @@
     <div><dt>The signer’s master key leaks</dt><dd>Freeze the wallet, then two of your three guardians replace every key.</dd></div>
     <div><dt>Your program crashes while paying</dt><dd>Retry with the same request ID. The wallet won’t pay for it twice.</dd></div>
     <div><dt>The seller goes down after you pay</dt><dd>With our seller package, you can collect what you bought for 24 hours. x402 sellers have no way to do this yet.</dd></div>
-    <div><dt>Quantum computers arrive</dt><dd>Payments are signed with ML-DSA-65, a post-quantum standard. The account that pays network fees still uses an ordinary Stellar key.</dd></div>
+    <div><dt>Quantum computers arrive</dt><dd>Payments, owner actions, and guardian recovery all use post-quantum signatures. The account that pays network fees still uses an ordinary Stellar key.</dd></div>
   </dl>
 </div></section>
 
