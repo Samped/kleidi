@@ -28,7 +28,7 @@ function invoke(poolAddress, args) {
     {
       encoding: "utf8",
       cwd: root,
-      env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
     },
   );
   const lines = out.split("\n").map((line) => line.trim()).filter(Boolean);
