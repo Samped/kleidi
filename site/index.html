@@ -14,6 +14,7 @@
   <a class="logo" href="#top"><img src="icon.svg" alt="" width="26" height="26">kleidi</a>
   <span class="tag">testnet</span>
   <nav aria-label="Main"><a href="#rotation">How it works</a><a href="#code">Code</a><a href="#dashboard">Dashboard</a><a href="#safety">Safety</a></nav>
+  <a class="docs-link" href="docs/index.html">Docs</a>
   <a class="btn" href="#start">Get started</a>
 </div></header>
 
@@ -56,24 +57,7 @@
       <li><h3>The key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
       <li><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
     </ol>
-  <h3 class="sub">What every payment has to pass</h3>
-  <div class="table"><table>
-    <thead><tr><th>Rule</th><th>What it does</th><th>Enforced by</th><th>Error you get</th></tr></thead>
-    <tbody>
-      <tr><td>Approved addresses</td><td>Pays only the addresses on your list</td><td>contract</td><td><code>RECIPIENT_NOT_ALLOWED</code></td></tr>
-      <tr><td>Payment cap</td><td>Sets the largest single payment</td><td>contract</td><td><code>LIMIT_EXCEEDED</code></td></tr>
-      <tr><td>Daily cap</td><td>Sets the most it can spend in 24 hours</td><td>contract</td><td><code>DAILY_LIMIT_EXCEEDED</code></td></tr>
-      <tr><td>Lane budgets</td><td>Runs up to 8 payments at once, each lane with its own daily budget</td><td>contract</td><td><code>LIMIT_EXCEEDED</code></td></tr>
-      <tr><td>One-time key</td><td>Refuses every key except the current one</td><td>contract</td><td><code>BAD_KEY</code></td></tr>
-      <tr><td>Freeze</td><td>Stops all payments until the owner unfreezes</td><td>contract</td><td><code>FROZEN</code></td></tr>
-      <tr><td>No double payments</td><td>Never pays the same <code>requestId</code> twice</td><td>signer</td><td><code>ALREADY_PAID</code></td></tr>
-    </tbody>
-  </table></div>
-  <dl class="facts">
-    <div><dt>Changing a limit</dt><dd>Run <code>kleidi set-policy</code>. It needs the owner key, and agents get no tool for it.</dd></div>
-    <div><dt>Losing a key</dt><dd>Two of three guardians can replace every key. The owner can cancel it during a delay you choose at setup.</dd></div>
-    <div><dt>Waiting for a payment</dt><dd>Most take 5 to 15 seconds. Allow 180 in your agent’s tool settings for busy times.</dd></div>
-  </dl>
+  <p class="more"><a href="docs/limits.html">See every rule and its error in the docs</a></p>
 </div></section>
 
 <section class="band" id="code"><div class="wrap two">
@@ -119,7 +103,7 @@
 </div></section>
 </main>
 
-<footer><div class="wrap"><span>Kleidi means “key” in Greek.</span><span>Built on Stellar. Testnet only.</span></div></footer>
+<footer><div class="wrap"><span>Kleidi means “key” in Greek.</span><a href="docs/index.html">Docs</a><span>Built on Stellar. Testnet only.</span></div></footer>
 <div id="toast" role="status"></div>
 <script type="module" src="site.js"></script>
 </body>
