@@ -2,7 +2,7 @@
 
 A quantum-resistant wallet for AI agents on Stellar that changes its key after every payment. **Testnet only.** This code is not audited.
 
-Each payment is signed with a one-time ML-DSA-65 (post-quantum) key. The contract then retires that key, so a stolen used key is worthless. The vault also pays only the addresses you approve, up to your limits. A tricked agent cannot get around that, as long as it cannot reach the owner keys.
+Each payment is signed with a one-time ML-DSA-65 (post-quantum) key. The contract then retires that key, so a stolen used key is worthless. We call this the **Enigma principle**, after the machine whose rotors moved with every letter typed. The vault also pays only the addresses you approve, up to your limits. A tricked agent cannot get around that, as long as it cannot reach the owner keys.
 
 ```js
 import { Kleidi, xlm } from "@kleidi/sdk";
