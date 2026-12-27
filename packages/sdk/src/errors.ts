@@ -20,7 +20,7 @@ const HINTS: Partial<Record<KleidiErrorCode, string>> = {
   DAILY_LIMIT_EXCEEDED: "Wait for earlier payments to leave the 24 hour window, or raise the limit.",
   RECIPIENT_NOT_ALLOWED: "Ask the owner to add the recipient with `kleidi set-policy`.",
   FROZEN: "The owner can run `kleidi unfreeze` once it is safe.",
-  PENDING: "Do not pay again with a new requestId. Run `kleidi recover-pending`, then retry.",
+  PENDING: "Do not pay again with a new requestId. Wait, run `kleidi recover-pending`, then retry.",
   BAD_KEY: "The signer does not match the vault. Check that it uses the same .secrets folder.",
   ALREADY_PAID: "Read the result with receipt(requestId). Use a new requestId for a new payment.",
   INSUFFICIENT_BALANCE: "Send more funds to the vault address.",
