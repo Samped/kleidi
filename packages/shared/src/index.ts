@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -36,6 +36,11 @@ export function atomicWrite(path: string, data: string, mode = 0o600) {
   renameSync(tmp, path);
 }
 
+/** Private data folder. Tests set KLEIDI_DATA_DIR so they never touch real wallet state. */
+export function dataDir(rootDir: string): string {
+  return process.env.KLEIDI_DATA_DIR ?? join(rootDir, ".secrets");
+}
+
 export function readJson<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback;
   return JSON.parse(readFileSync(path, "utf8")) as T;
@@ -43,6 +48,41 @@ export function readJson<T>(path: string, fallback: T): T {
 
 export function sha256Hex(data: string | Buffer): string {
   return createHash("sha256").update(data).digest("hex");
+}
+
+export function consumeReceipt(dir: string, requestId: string): boolean {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const path = `${dir}/consumed-receipts.json`;
+  const used = readJson<Record<string, true>>(path, {});
+  if (used[requestId]) return false;
+  used[requestId] = true;
+  atomicWrite(path, JSON.stringify(used, null, 2));
+  return true;
+}
+
+export function receiptPays(
+  receipt: {
+    status?: string;
+    to?: string;
+    amount?: string;
+    quotedPrice?: string;
+    txHash?: string;
+    chainVerified?: boolean;
+  } | null | undefined,
+  recipient: string,
+  price: bigint,
+): boolean {
+  if (!receipt || receipt.status !== "confirmed" || receipt.to !== recipient) return false;
+  if (!receipt.txHash || receipt.chainVerified !== true) return false;
+  try {
+    if (BigInt(receipt.amount ?? "0") < price) return false;
+    if (receipt.quotedPrice != null && receipt.quotedPrice !== "" && BigInt(receipt.quotedPrice) < price) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 export function requireEnv(name: string, fallback?: string): string {
