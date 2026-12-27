@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { buildPoseidon } from "circomlibjs";
 import * as snarkjs from "snarkjs";
-import { atomicWrite, dataDir, readJson } from "../../shared/src/index.ts";
+import { atomicWrite, circuitsDir, dataDir, projectRoot, readJson } from "@kleidi/shared";
 import {
   Address,
   BASE_FEE,
@@ -20,8 +19,8 @@ import {
 
 const LEVELS = 8;
 const ZERO = 0n;
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const buildDir = join(rootDir, "circuits", "build");
+const rootDir = projectRoot();
+const buildDir = circuitsDir(rootDir);
 
 export type PassportRecord = {
   agentId: string;
