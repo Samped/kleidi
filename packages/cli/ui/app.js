@@ -172,7 +172,7 @@ function walletView() {
     if (drawnKey !== lane.keyHash) keyArt.cut(lane.keyHash);
     drawnKey = lane.keyHash;
     const next = chain.lanes.length > 1 ? `signs the next payment on lane ${lane.laneId}` : "signs the next payment";
-    keyText.textContent = `Key ${lane.step + 1} ${next}. After that it never works again, even if someone steals it.`;
+    keyText.textContent = `Key ${lane.step + 1} ${next}. After that it never works again, even if someone steals it. That is the Enigma principle.`;
   };
   const update = () => {
     // Follow the lane that just paid, so its new key is the one on show.
