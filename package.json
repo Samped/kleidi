@@ -9,12 +9,12 @@
   "scripts": {
     "build": "node scripts/build-packages.mjs",
     "prepare": "npm run build",
-    "test:encoding": "tsx packages/encoding/test-vectors.mjs",
+    "test:encoding": "tsx packages/encoding/test-vectors.mjs && tsx packages/encoding/test-rpc.mjs",
     "test:signer": "tsx packages/signer/test.mjs",
     "test:vault": "cargo test --manifest-path contracts/vault/Cargo.toml",
     "typecheck": "tsc -p tsconfig.json",
     "test:receipt": "tsx packages/shared/test-receipt.mjs",
-    "test": "npm run typecheck && npm run test:encoding && npm run test:signer && npm run test:receipt && npm run test:sdk && npm run test:contracts && npm run test:passport && tsx packages/pool/test.mjs",
+    "test": "npm run typecheck && npm run test:encoding && npm run test:signer && npm run test:receipt && npm run test:sdk && npm run test:seller && npm run test:docs && npm run test:contracts && npm run test:passport && tsx packages/pool/test.mjs",
     "signer": "tsx scripts/start-signer.mjs",
     "deploy:vault": "tsx scripts/deploy-vault.mjs",
     "redeploy:vault": "tsx scripts/redeploy-vault.mjs",
@@ -37,7 +37,10 @@
     "passport-api": "tsx examples/passport-api/server.mjs",
     "test:sdk": "tsx packages/sdk/test.mjs",
     "test:contracts": "cargo test --workspace --locked",
-    "sync:pool": "tsx scripts/sync-pool-tree.mjs"
+    "sync:pool": "tsx scripts/sync-pool-tree.mjs",
+    "test:seller": "tsx packages/seller/test.mjs",
+    "test:docs": "tsx scripts/test-docs.mjs",
+    "build:vault": "stellar contract build --manifest-path contracts/vault/Cargo.toml --out-dir packages/cli/wasm"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
