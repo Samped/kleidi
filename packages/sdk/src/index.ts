@@ -227,6 +227,7 @@ export class Kleidi {
         network: this.network.name,
         token: this.cfg.token,
         pay: (payment) => this.pay(payment),
+        paidPurchase: (requestId) => this.paidPurchase(requestId),
         sign: (payer, message) => {
           const all = [this.feePayer, ...Object.values(this.laneFeePayers)];
           const account = all.find((item) => item.publicKey() === payer)!;
@@ -237,6 +238,24 @@ export class Kleidi {
       url,
       opts,
     );
+  }
+
+  /** Find a purchase that was paid earlier, first settling one whose outcome is unknown. */
+  private async paidPurchase(requestId: string) {
+    const load = async () => (await this.signer(`/receipt/${encodeURIComponent(requestId)}`)).receipt;
+    let rec = await load();
+    if (!rec?.purchase) return null;
+    if (rec.status === "submitted") {
+      const { laneId } = rec;
+      await this.onLane(laneId, () => this.settleLane(laneId, requestId, rec)).catch((err) => {
+        if (err.code !== "ALREADY_PAID") throw err;
+      });
+      rec = await load();
+    }
+    // Not paid: start again with a fresh offer, because the old one may have run out.
+    if (rec.status !== "confirmed") return null;
+    const payer = this.feePayerFor(rec.laneId).publicKey();
+    return { purchase: rec.purchase as string, hash: rec.txHash as string, payer };
   }
 
   /**
@@ -429,6 +448,8 @@ export class Kleidi {
     laneId?: number;
     quotedPrice?: bigint;
     requestBody?: string;
+    /** Used by fetch to collect a purchase later. */
+    purchase?: string;
   }): Promise<PayResult> {
     const requestId = opts.requestId ?? randomUUID();
     const existing = await this.preparePayment({ ...opts, requestId });
@@ -440,6 +461,7 @@ export class Kleidi {
       amount: opts.amount.toString(),
       quotedPrice: (opts.quotedPrice ?? opts.amount).toString(),
       requestHash: sha256Hex(opts.requestBody ?? requestId),
+      ...(opts.purchase ? { purchase: opts.purchase } : {}),
     });
   }
 
