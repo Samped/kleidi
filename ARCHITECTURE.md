@@ -19,10 +19,33 @@ agent / framework
 | `contracts/passport` | On-chain passport verify and nullifier consume |
 | `@kleidi/encoding` | Frozen payment and owner message bytes |
 | `@kleidi/signer` | Seed, HKDF lane keys, receipts, crash records |
-| `@kleidi/sdk` | Simulate, authorize, submit, typed errors |
+| `@kleidi/sdk` | Choose a lane, simulate, authorize, submit, pay for APIs, typed errors, local wallet |
+| `@kleidi/seller` | Put a price on a route and check payments on Stellar |
+| `@kleidi/shared` | Network settings, payment claim format, file helpers |
 | `@kleidi/mcp` | Agent tools only |
-| `kleidi` CLI | Owner and guardian actions |
+| `kleidi` CLI | Setup, signer control, payments, owner and guardian actions |
 | `@kleidi/passport` | Issuer tree, Groth16 prove, provider verify |
+
+## Lanes
+
+Each lane has its own one-time key chain and makes one payment at a time. The SDK picks the least busy lane with enough budget. Stellar accepts one transaction at a time per source account, so each lane has its own fee account. Payments that would share a lane or a fee account wait for each other. A retry always returns to the lane that first used its `requestId`.
+
+## Paying a seller
+
+```
+buyer                                   seller
+  GET /data                       ->
+                                  <-    402 + signed challenge (price, address, token, resource, time)
+  pay on Stellar
+  sign(challenge, tx hash)        ->    check signature, transaction, amount, age, and first use
+                                  <-    200 + content
+```
+
+The signature comes from the fee account that sent the transaction. This proves who paid without sharing any vault key.
+
+## Busy RPC servers
+
+All packages connect through `openRpc` in `@kleidi/encoding`. It retries reads. It repeats a send only when the server clearly refused it. After an unclear result, the payment stays `submitted` until the chain shows what happened.
 
 ## Agent passport
 
