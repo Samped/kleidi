@@ -10,10 +10,12 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - Deploy scripts load Stellar identities from files and do not put Ed25519 seeds on argv.
 - The signer binds to loopback only and requires a bearer token.
 - Logs redact keys whose names look like secrets.
+- `kleidi init` puts the owner and all three guardian seeds in one folder. Move them to separate devices, or whoever copies that folder controls the vault.
 - Never print or commit seeds.
 
 ## Trust boundaries
 
+- An agent with shell or file access on the same machine can read `.secrets`, including the owner key. See [docs/agents.md](docs/agents.md).
 - Agents may call only `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`.
 - Passport secrets stay in `.secrets/passport/` and are never printed.
 - Pool note secrets stay in `.secrets/pool/` and are stored encrypted. The key is in the same folder, so this protects a copied state file, not a stolen `.secrets` folder.
@@ -21,7 +23,9 @@ Kleidi is testnet-only hackathon software. It is not audited.
 - Policy changes, freeze, and recovery stay on the CLI with owner or guardian ML-DSA keys.
 - The contract enforces recipients, limits, rotation, freeze, and recovery.
 - Canceling recovery restores the freeze state from before the proposal, unless a later freeze happened.
-- Paid APIs accept a receipt only when it is confirmed, pays the expected recipient, covers the quoted price, and the Stellar transaction shows the vault transfer. A receipt can be consumed once.
+- `@kleidi/seller` holds no keys. It checks each payment on Stellar for success, token, recipient, amount, and age, and accepts it only from the account that sent it. Each transaction works once. By default that record is in memory; several servers must share a `secret` and `store`.
+- The passport API still checks payments through the buyer's wallet receipt, so it is a single-machine demo, not a pattern for real sellers.
+- `wallet.fetch` never pays above `maxPrice`. The vault's recipient list applies as well.
 - The demo requires POST and a loopback demo token. x402 helpers pay only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
 - Lane spend resets each UTC day.
