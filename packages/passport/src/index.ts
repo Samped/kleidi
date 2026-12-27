@@ -3,13 +3,13 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unl
 import { join } from "node:path";
 import { buildPoseidon } from "circomlibjs";
 import * as snarkjs from "snarkjs";
-import { atomicWrite, circuitsDir, dataDir, projectRoot, readJson } from "@kleidi/shared";
+import { openRpc } from "@kleidi/encoding";
+import { atomicWrite, circuitsDir, dataDir, projectRoot, readJson, resolveNetwork, type NetworkOptions } from "@kleidi/shared";
 import {
   Address,
   BASE_FEE,
   Contract,
   Keypair,
-  Networks,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -351,14 +351,15 @@ async function invokePassport(opts: {
   feePayerSecret: string;
   method: string;
   args: xdr.ScVal[];
-}) {
+} & NetworkOptions) {
   const feePayer = Keypair.fromSecret(opts.feePayerSecret);
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const network = resolveNetwork(opts);
+  const server = openRpc(network);
   const account = await server.getAccount(feePayer.publicKey());
   const contract = new Contract(opts.passportAddress);
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: network.passphrase,
   })
     .addOperation(contract.call(opts.method, ...opts.args))
     .setTimeout(120)
@@ -377,15 +378,16 @@ async function invokePassport(opts: {
 export async function syncPassportRootOnChain(opts: {
   passportAddress: string;
   feePayerSecret: string;
-}) {
+} & NetworkOptions) {
   const local = be32(await publicRoot());
   const feePayer = Keypair.fromSecret(opts.feePayerSecret);
-  const server = new rpc.Server("https://soroban-testnet.stellar.org");
+  const network = resolveNetwork(opts);
+  const server = openRpc(network);
   const account = await server.getAccount(feePayer.publicKey());
   const contract = new Contract(opts.passportAddress);
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
-    networkPassphrase: Networks.TESTNET,
+    networkPassphrase: network.passphrase,
   })
     .addOperation(contract.call("root"))
     .setTimeout(60)
@@ -398,6 +400,7 @@ export async function syncPassportRootOnChain(opts: {
   const chain = Buffer.from(raw).toString("hex");
   if (chain === local.toString("hex")) return { updated: false, root: chain };
   await invokePassport({
+    ...opts,
     passportAddress: opts.passportAddress,
     feePayerSecret: opts.feePayerSecret,
     method: "set_root",
@@ -410,15 +413,13 @@ export async function verifyPassportOnChain(opts: {
   passportAddress: string;
   feePayerSecret: string;
   passport: PassportProof;
-}) {
-  await syncPassportRootOnChain({
-    passportAddress: opts.passportAddress,
-    feePayerSecret: opts.feePayerSecret,
-  });
+} & NetworkOptions) {
+  await syncPassportRootOnChain(opts);
   const [nullifier, expiry, , policy, provider, request, now] = opts.passport.publicSignals;
   const proof = chainProof(opts.passport.proof);
   try {
     const hash = await invokePassport({
+      ...opts,
       passportAddress: opts.passportAddress,
       feePayerSecret: opts.feePayerSecret,
       method: "verify",
