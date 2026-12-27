@@ -61,6 +61,19 @@ const NETWORKS: Record<string, { passphrase: string; rpcUrl: string; friendbotUr
   },
 };
 
+/** Circle's USDC, the usual currency of x402 sellers. */
+const USDC: Record<string, string> = {
+  testnet: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+};
+
+/** Turn "usdc" into its contract address on this network. Addresses pass through. */
+export function tokenAddress(token: string, network: string): string {
+  if (token.toLowerCase() !== "usdc") return token;
+  const address = Object.hasOwn(USDC, network) ? USDC[network] : undefined;
+  if (!address) throw new Error(`Kleidi does not know a USDC contract on ${network}`);
+  return address;
+}
+
 /** Real networks Kleidi can use. Mainnet is refused because the contracts are not audited. */
 export function resolveNetwork(opts: NetworkOptions = {}) {
   const name = opts.network ?? "testnet";
