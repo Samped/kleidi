@@ -1,5 +1,3 @@
-import { keySvg } from "./key.js";
-
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -7,6 +5,19 @@ const el = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Colour source text: the rule's groups are comments, strings, and keywords. */
+function colour(source, rule) {
+  const parts = [];
+  let last = 0;
+  for (const match of source.matchAll(rule)) {
+    parts.push(source.slice(last, match.index), el("span", match[0], match[1] ? "c" : match[2] ? "s" : "w"));
+    last = match.index + match[0].length;
+  }
+  return [...parts, source.slice(last)];
+}
 
 let timer;
 async function copy(text) {
@@ -143,17 +154,135 @@ function change(turn) {
   requestAnimationFrame(frame);
 }
 
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+if (!still) {
   let turn = 0;
   let visible = true;
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }).observe(art);
   setInterval(() => visible && !document.hidden && change(++turn), 2400);
 }
 
-// ---------- how one key hands over to the next ----------
+// ---------- the contract changing its key ----------
+// The lines are from __check_auth in contracts/vault/src/lib.rs, with the other checks left out.
 
-for (const [id, print] of [["k-used", "9c2f70d1b84e3a65"], ["k-now", "4be7a1903cf582d6"], ["k-next", "d15830e6fa94c27b"]]) {
-  $(id).append(keySvg(print.repeat(4)));
+const contract = [
+  "// the key must be the one the vault expects",
+  "if key_hash(&signature.public_key) != lane.key_hash {",
+  "    return Err(Error::BadKey);",
+  "}",
+  "",
+  "// one post-quantum signature covers the payment",
+  "// and the fingerprint of the next key",
+  "verify_mldsa(&signature.public_key, &message, &signature.sig);",
+  "",
+  "// change the key",
+  "retire_key(&lane);",
+  "lane.key_hash = signature.next_key_hash;",
+  "lane.step += 1;",
+];
+const lines = contract.map((text) => {
+  const line = el("span", "", "line");
+  line.append(...colour(text, /(\/\/.*)|(Error::\w+)|\b(if|return|Err)\b/g), "\n");
+  return line;
+});
+$("contract").append(...lines);
+
+/** Spin the letters into a new value, like rotors settling. */
+const spins = new Map();
+function spin(id, text) {
+  clearInterval(spins.get(id));
+  if (still) return void ($(id).textContent = text);
+  let tick = 0;
+  spins.set(id, setInterval(() => {
+    tick++;
+    $(id).textContent = [...text].map((char, i) =>
+      i < tick || !/[0-9a-f]/.test(char) ? char : Math.floor(Math.random() * 16).toString(16)).join("");
+    if (tick >= text.length) clearInterval(spins.get(id));
+  }, 45));
+}
+
+const vault = { step: 17, key: fingerprint(), next: fingerprint(), old: [fingerprint(), fingerprint()] };
+function mark(kind, ...numbers) {
+  lines.forEach((line, i) => { line.className = numbers.includes(i) ? `line ${kind}` : "line"; });
+}
+function say(which) {
+  [...$("says").children].forEach((item, i) => { item.className = i === which ? "on" : ""; });
+}
+function result(text, kind = "") {
+  $("m-result").textContent = text;
+  $("m-result").className = kind;
+}
+function old() {
+  $("m-old").replaceChildren(...vault.old.slice(-2).map((print) => el("li", print)));
+}
+function incoming(who, amount, signer, next) {
+  $("who").textContent = who;
+  $("who").className = who === "Payment" ? "" : "thief";
+  $("m-amount").textContent = amount;
+  $("m-signer").textContent = signer;
+  $("m-next").textContent = next;
+}
+
+const scenes = [
+  () => {
+    incoming("Payment", "0.10 USDC", vault.key, vault.next);
+    mark("on", 1);
+    say(0);
+    result("the key matches");
+  },
+  () => {
+    mark("on", 7);
+    result("the signature is valid");
+  },
+  () => {
+    vault.old.push(vault.key);
+    old();
+    mark("on", 10);
+    say(1);
+    result(`key ${vault.step} is retired`);
+  },
+  () => {
+    vault.key = vault.next;
+    vault.next = fingerprint();
+    vault.step += 1;
+    spin("m-key", vault.key);
+    $("m-step").textContent = vault.step;
+    mark("on", 11, 12);
+    say(2);
+    result("Ok(()), paid", "good");
+  },
+  () => {
+    incoming("A thief with the old key", "5.00 USDC", vault.old.at(-1), "0000dead…beef");
+    mark("on", 1);
+    say(1);
+    result("the key does not match");
+  },
+  () => {
+    mark("bad", 1, 2);
+    result("Err(BadKey), nothing paid", "bad");
+  },
+];
+old();
+$("m-step").textContent = vault.step;
+$("m-key").textContent = vault.key;
+if (still) {
+  // No movement: show the moment after the key has changed.
+  scenes.slice(0, 4).forEach((scene) => scene());
+  $("pause").hidden = true;
+} else {
+  let scene = 0;
+  let paused = false;
+  let visible = false;
+  scenes[0]();
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { threshold: 0.3 }).observe($("machine"));
+  setInterval(() => {
+    if (!visible || paused || document.hidden) return;
+    scene = (scene + 1) % scenes.length;
+    scenes[scene]();
+  }, 2000);
+  $("pause").addEventListener("click", () => {
+    paused = !paused;
+    $("pause").textContent = paused ? "play" : "pause";
+  });
 }
 
 // ---------- code ----------
@@ -210,14 +339,7 @@ app.listen(3000);`,
 let current;
 function show(name) {
   current = name;
-  const source = samples[name];
-  const parts = [];
-  let last = 0;
-  for (const match of source.matchAll(/((?<!:)\/\/[^\n]*)|("[^"\n]*")|\b(import|from|const|await)\b/g)) {
-    parts.push(source.slice(last, match.index), el("span", match[0], match[1] ? "c" : match[2] ? "s" : "w"));
-    last = match.index + match[0].length;
-  }
-  $("sample").replaceChildren(...parts, source.slice(last));
+  $("sample").replaceChildren(...colour(samples[name], /((?<!:)\/\/[^\n]*)|("[^"\n]*")|\b(import|from|const|await)\b/g));
   for (const tab of $("tabs").children) if (tab.className !== "copy") tab.setAttribute("aria-pressed", String(tab.textContent === name));
 }
 for (const name of Object.keys(samples)) {
