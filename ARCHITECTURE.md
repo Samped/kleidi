@@ -26,6 +26,16 @@ agent / framework
 | `kleidi` CLI | Setup, signer control, payments, owner and guardian actions |
 | `@kleidi/passport` | Issuer tree, Groth16 prove, provider verify |
 
+## The Enigma principle
+
+Our name for changing the key after every payment, after the machine whose rotors moved with every letter typed.
+
+1. The current ML-DSA-65 key signs the payment together with the hash of the next key.
+2. The vault checks the signature, records the used key's hash, and makes the next key's hash the only one it accepts on that lane.
+3. A used key is refused from then on.
+
+Only the idea of constant change comes from Enigma. The cryptography has nothing in common with it. Every key comes from the signer's master seed, so the principle protects against a stolen payment key, not a stolen seed. See [Recovery](#recovery).
+
 ## Lanes
 
 Each lane has its own one-time key chain and makes one payment at a time. The SDK picks the least busy lane with enough budget. Stellar accepts one transaction at a time per source account, so each lane has its own fee account. Payments that would share a lane or a fee account wait for each other. A retry always returns to the lane that first used its `requestId`.
