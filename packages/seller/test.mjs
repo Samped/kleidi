@@ -88,12 +88,82 @@ const realNow = Date.now;
 Date.now = () => realNow() + 60_000;
 const later = await ask();
 await refused(claim(later, old), /older than the challenge/);
-Date.now = () => realNow() + 60_000 + 601_000;
-await refused(claim(later, pay()), /expired/);
+const inTime = pay();
+const inTimeToo = pay();
+Date.now = () => realNow() + 60_000 + 700_000;
+await refused(claim(later, pay()), /after the challenge expired/);
+// Someone who paid in time can still collect after an outage, but not forever.
+assert.equal((await claim(later, inTime)).ok, true);
+Date.now = () => realNow() + 60_000 + 700_000 + 86_400_000;
+await refused(claim(later, inTimeToo), /expired/);
 Date.now = realNow;
 
 assert.throws(() => createPaywall({ ...options, secret: "s" }), /together/);
 assert.throws(() => createPaywall({ ...options, price: 0n }), /more than zero/);
+
+// A paid purchase is never lost to a seller that is down, and never paid for twice.
+{
+  const net = new LocalNetwork();
+  const buyerWallet = new LocalKleidi({ network: net, recipients: ["shop"] });
+  let offline = 0; // How many paid requests fail before the paywall works again.
+  let how;
+  let handlerFails = false;
+  let attempts = 0;
+  const lookup = net.lookup;
+  net.lookup = async (hash) => {
+    attempts += 1;
+    if (offline-- > 0) {
+      if (how === "missing") return { status: "missing" };
+      throw new Error("the Stellar server is down");
+    }
+    return lookup(hash);
+  };
+  const gate = requirePayment({ price, recipient: "shop", network: net });
+  const shop = createServer((req, res) => {
+    if (how === "drop" && req.headers["x-kleidi-transaction"] && offline-- > 0) {
+      attempts += 1;
+      return req.socket.destroy();
+    }
+    gate(req, res, (err) => res.writeHead(err || handlerFails ? 500 : 200).end(err ? "down" : handlerFails ? "bug" : "goods"));
+  });
+  await new Promise((resolve) => shop.listen(0, "127.0.0.1", resolve));
+  const at = `http://127.0.0.1:${shop.address().port}`;
+  const steps = async () => Number((await buyerWallet.status()).lane0_step);
+  const buy = (path, requestId) => buyerWallet.fetch(at + path, { maxPrice: price, requestId });
+
+  // A short outage: the same call delivers.
+  for (how of ["error", "missing", "drop"]) {
+    offline = 2;
+    const before = await steps();
+    assert.equal(await (await buy("/a")).text(), "goods", how);
+    assert.equal(await steps(), before + 1);
+  }
+
+  // A long outage: the error says how to continue, and the next call collects without paying.
+  for (const id of ["mine", undefined]) {
+    how = "error";
+    offline = 100;
+    const before = await steps();
+    const err = await buy("/a", id).catch((e) => e);
+    assert.equal(err.code, "NOT_DELIVERED");
+    assert.match(err.message, new RegExp(`paid in [0-9a-f]{64}.*${err.requestId}`));
+    if (id) assert.equal(err.requestId, id);
+    offline = 0;
+    await assert.rejects(buy("/other", err.requestId), { code: "ALREADY_PAID" });
+    assert.equal(await (await buy("/a", err.requestId)).text(), "goods");
+    assert.equal(await steps(), before + 1);
+    // Collected once. The same id neither pays nor delivers again.
+    await assert.rejects(buy("/a", err.requestId), { code: "PAYMENT_NOT_ACCEPTED", message: /already used/ });
+    assert.equal(await steps(), before + 1);
+  }
+
+  // The seller's own handler fails after using the payment: pass that on, and do not hammer it.
+  handlerFails = true;
+  attempts = 0;
+  const broken = await buy("/a");
+  assert.deepEqual([broken.status, await broken.text(), attempts], [500, "bug", 1]);
+  shop.close();
+}
 
 // The local wallet follows the vault's rules.
 await assert.rejects(wallet.pay({ to: "stranger", amount: 1n }), { code: "RECIPIENT_NOT_ALLOWED" });
