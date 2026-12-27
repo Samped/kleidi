@@ -12,6 +12,7 @@ export type KleidiErrorCode =
   | "SIGNER_OFFLINE"
   | "PRICE_TOO_HIGH"
   | "PAYMENT_NOT_ACCEPTED"
+  | "NOT_DELIVERED"
   | "UNKNOWN";
 
 /** What to do about each error. */
@@ -26,12 +27,15 @@ const HINTS: Partial<Record<KleidiErrorCode, string>> = {
   INSUFFICIENT_BALANCE: "Send more funds to the vault address.",
   NOT_SET_UP: "Run `npx kleidi init` in this folder, or set KLEIDI_HOME.",
   SIGNER_OFFLINE: "Start it with `npx kleidi start`.",
+  NOT_DELIVERED: "Call fetch again with the same requestId to collect it without paying again.",
   PRICE_TOO_HIGH: "Nothing was paid. Raise maxPrice if the price is acceptable.",
 };
 
 export class KleidiError extends Error {
   code: KleidiErrorCode;
   hint?: string;
+  /** Set when a purchase had started. Pass it to fetch to continue that purchase. */
+  requestId?: string;
   constructor(code: KleidiErrorCode, message: string) {
     super(message);
     this.name = "KleidiError";
