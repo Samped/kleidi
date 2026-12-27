@@ -29,6 +29,8 @@
     "mcp": "tsx packages/mcp/src/index.ts",
     "cli": "tsx packages/cli/src/index.ts",
     "ui": "tsx packages/cli/src/index.ts ui",
+    "site": "node scripts/site.mjs",
+    "build:site": "node scripts/site.mjs --build",
     "test:ui": "tsx packages/cli/test-ui.mjs",
     "test:mcp": "tsx scripts/test-mcp.mjs",
     "test:crash": "tsx scripts/test-signer-crash.mjs",
