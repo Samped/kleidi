@@ -2,30 +2,29 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { Kleidi } from "@kleidi/sdk";
-import { dataDir, projectRoot } from "@kleidi/shared";
+import { Kleidi, LocalKleidi } from "@kleidi/sdk";
 
-const secrets = dataDir(projectRoot());
+// KLEIDI_LOCAL=shop,bookstore starts a pretend wallet that may pay those names.
+const localRecipients = process.env.KLEIDI_LOCAL?.split(",").map((name) => name.trim());
+const local = localRecipients ? new LocalKleidi({ recipients: localRecipients }) : null;
 
-function wallet() {
-  const state = JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
-  return Kleidi.create({
-    vaultAddress: state.vaultAddress,
-    token: state.token,
-    signerUrl: state.signerUrl ?? "http://127.0.0.1:8787",
-    signerToken: readFileSync(join(secrets, "signer.token"), "utf8").trim(),
-    feePayerSecret: readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim(),
-    recipients: state.recipients ?? [state.recipient],
-    poolAddress: state.poolAddress,
-    passportAddress: state.passportAddress,
-  });
+async function wallet(): Promise<Kleidi | LocalKleidi> {
+  return local ?? Kleidi.load();
+}
+
+function failure(err: any) {
+  const body = { error: err.code ?? "UNKNOWN", message: err.message, hint: err.hint };
+  return { content: [{ type: "text" as const, text: json(body) }], isError: true };
 }
 
 function json(value: unknown) {
   return JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v));
 }
+
+const amount = z
+  .string()
+  .regex(/^\d+$/)
+  .describe("Whole number of stroops. 10000000 stroops is 1 XLM, so 0.1 XLM is 1000000.");
 
 function createServer() {
   const server = new McpServer({ name: "kleidi", version: "0.1.0" });
@@ -34,8 +33,12 @@ function createServer() {
     "wallet_status",
     { description: "Read vault balance, step, limits, and freeze state. No keys.", inputSchema: z.object({}) },
     async () => {
-      const w = await wallet();
-      return { content: [{ type: "text", text: json(await w.status()) }] };
+      try {
+        const w = await wallet();
+        return { content: [{ type: "text", text: json(await w.status()) }] };
+      } catch (err: any) {
+        return failure(err);
+      }
     },
   );
 
@@ -43,7 +46,7 @@ function createServer() {
     "wallet_check",
     {
       description: "Dry-run a payment against vault policy.",
-      inputSchema: z.object({ to: z.string(), amount: z.string() }),
+      inputSchema: z.object({ to: z.string(), amount }),
     },
     async ({ to, amount }) => {
       try {
@@ -51,7 +54,7 @@ function createServer() {
         const result = await w.check({ to, amount: BigInt(amount) });
         return { content: [{ type: "text", text: json(result) }] };
       } catch (err: any) {
-        return { content: [{ type: "text", text: json({ error: err.code, message: err.message }) }] };
+        return failure(err);
       }
     },
   );
@@ -60,7 +63,13 @@ function createServer() {
     "wallet_pay",
     {
       description: "Pay an approved recipient from the vault. Cannot change policy or export keys.",
-      inputSchema: z.object({ to: z.string(), amount: z.string(), requestId: z.string() }),
+      inputSchema: z.object({
+        to: z.string(),
+        amount,
+        requestId: z
+          .string()
+          .describe("Your own id for this payment. Reuse it when retrying, so it is never paid twice."),
+      }),
     },
     async ({ to, amount, requestId }) => {
       try {
@@ -68,7 +77,7 @@ function createServer() {
         const result = await w.pay({ to, amount: BigInt(amount), requestId });
         return { content: [{ type: "text", text: json(result) }] };
       } catch (err: any) {
-        return { content: [{ type: "text", text: json({ error: err.code, message: err.message }) }] };
+        return failure(err);
       }
     },
   );
@@ -80,8 +89,12 @@ function createServer() {
       inputSchema: z.object({ requestId: z.string() }),
     },
     async ({ requestId }) => {
-      const w = await wallet();
-      return { content: [{ type: "text", text: json(await w.receipt(requestId)) }] };
+      try {
+        const w = await wallet();
+        return { content: [{ type: "text", text: json(await w.receipt(requestId)) }] };
+      } catch (err: any) {
+        return failure(err);
+      }
     },
   );
 
