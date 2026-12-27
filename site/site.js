@@ -185,7 +185,8 @@ const contract = [
   "lane.step += 1;",
 ];
 const lines = contract.map((text) => {
-  const line = el("span", "", "line");
+  // Comments and gaps are dropped on small screens.
+  const line = el("span", "", /^(\/\/|$)/.test(text) ? "line note" : "line");
   line.append(...colour(text, /(\/\/.*)|(Error::\w+)|\b(if|return|Err)\b/g), "\n");
   return line;
 });
@@ -207,7 +208,10 @@ function spin(id, text) {
 
 const vault = { step: 17, key: fingerprint(), next: fingerprint(), spent: 42, old: [fingerprint(), fingerprint()] };
 function mark(kind, ...numbers) {
-  lines.forEach((line, i) => { line.className = numbers.includes(i) ? `line ${kind}` : "line"; });
+  lines.forEach((line, i) => {
+    line.classList.remove("on", "bad");
+    if (numbers.includes(i)) line.classList.add(kind);
+  });
 }
 function say(which) {
   [...$("says").children].forEach((item, i) => { item.className = i === which ? "on" : ""; });
