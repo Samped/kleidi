@@ -6,8 +6,6 @@ Kleidi is a wallet for AI agents on Stellar. The money sits in a contract, calle
 - **The contract enforces your limits.** It pays only addresses you approve, up to your caps. The agent cannot change them.
 - **The agent never needs a key.** It calls the SDK or a set of tools. A separate program, the signer, holds the payment keys.
 
-> **Testnet only.** Kleidi is not audited and refuses to run on mainnet.
-
 ## Try it now
 
 ```bash
