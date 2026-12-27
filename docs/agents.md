@@ -1,6 +1,6 @@
 # Connect an agent
 
-`@kleidi/mcp` gives any MCP-capable agent four tools: `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`. There is no tool to change limits, recover the wallet, or read keys.
+`@kleidi/mcp` gives any MCP-capable agent four tools: `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`. You can add `wallet_fetch`, which [buys from sites you list](x402.md#let-an-agent-buy-through-mcp). There is no tool to change limits, recover the wallet, or read keys.
 
 First [create a wallet](quickstart.md), or use the pretend one that these examples start with. Then, in the same folder:
 
