@@ -16,6 +16,8 @@ const HELP = `Setup
       --no-start                 do not start the signer
   kleidi start | stop            run or stop the signer in the background
   kleidi signer                  run the signer in this terminal
+  kleidi ui [--demo] [--port <port>]
+                                 open the dashboard (default port 4747; --demo uses a pretend wallet)
 
 Payments (amounts are in stroops: 10000000 = 1 XLM)
   kleidi status
@@ -92,11 +94,30 @@ Add .secrets to .gitignore. The owner and guardian keys are in that folder too.
 Move them to other devices before the wallet matters to you.`);
 }
 
+async function runUi(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: { port: { type: "string", default: "4747" }, demo: { type: "boolean", default: false } },
+  });
+  if (!/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
+  const { startUi } = await import("./ui.ts");
+  const ui = await startUi({ port: Number(values.port), demo: values.demo });
+  console.log(`Kleidi dashboard${ui.demo ? " (demo wallet, no real payments)" : ""}
+
+  ${ui.url}
+
+Open this link in your browser. Keep it private: it can make payments within your limits.
+Press Ctrl+C to stop.`);
+  await new Promise((resolve) => ui.server.on("close", resolve));
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   switch (cmd) {
     case "init":
       return runInit(args);
+    case "ui":
+      return runUi(args);
     case "start":
       return print(await (await import("./process.ts")).startSigner());
     case "stop":
