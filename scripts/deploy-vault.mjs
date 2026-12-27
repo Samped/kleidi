@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -8,13 +8,16 @@ import { Asset, Keypair, Networks } from "@stellar/stellar-sdk";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { ensureToken, KleidiSigner } from "../packages/signer/src/index.ts";
 import { keyHash } from "../packages/encoding/src/index.ts";
+import { ensureIdentity, stellarArgs } from "./stellar-source.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const secrets = join(root, ".secrets");
 mkdirSync(secrets, { recursive: true, mode: 0o700 });
+chmodSync(secrets, 0o700);
 
 function run(cmd, args) {
-  return execFileSync(cmd, args, {
+  const finalArgs = cmd === "stellar" ? stellarArgs(root, args) : args;
+  return execFileSync(cmd, finalArgs, {
     encoding: "utf8",
     cwd: root,
     env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
@@ -51,6 +54,7 @@ async function friendbot(addr) {
 const deployer = keypairFile("deployer.secret");
 const feePayer = keypairFile("fee-payer.secret");
 const recipient = keypairFile("recipient.secret");
+ensureIdentity(root, "kleidi-deployer", join(secrets, "deployer.secret"));
 await friendbot(deployer.publicKey());
 await friendbot(feePayer.publicKey());
 await friendbot(recipient.publicKey());
@@ -71,7 +75,7 @@ const wasmHash = lastLine(
     "--wasm",
     wasm,
     "--source-account",
-    deployer.secret(),
+    "kleidi-deployer",
     "--network",
     "testnet",
   ]),
@@ -113,6 +117,7 @@ writeFileSync(
     null,
     2,
   ),
+  { mode: 0o600 },
 );
 
 const signerToken = ensureToken(join(secrets, "signer.token"));
@@ -124,16 +129,20 @@ const signer = new KleidiSigner({
 });
 
 // Owner and guardians are separate seeds, not the agent lane seed.
-function sideKey(name, seedByte) {
+function sideKey(name) {
   const path = join(secrets, name);
-  if (!existsSync(path)) writeFileSync(path, Buffer.alloc(32, seedByte).toString("hex"), { mode: 0o600 });
-  return Buffer.from(readFileSync(path, "utf8").trim(), "hex");
+  if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString("hex"), { mode: 0o600 });
+  const seed = Buffer.from(readFileSync(path, "utf8").trim(), "hex");
+  if (seed.length !== 32 || seed.every((byte) => byte === seed[0])) {
+    throw new Error(`${name} is missing or uses a predictable repeated-byte seed`);
+  }
+  return seed;
 }
 
-const owner = ml_dsa65.keygen(sideKey("owner.seed", 10));
-const g1 = ml_dsa65.keygen(sideKey("guardian1.seed", 21));
-const g2 = ml_dsa65.keygen(sideKey("guardian2.seed", 22));
-const g3 = ml_dsa65.keygen(sideKey("guardian3.seed", 23));
+const owner = ml_dsa65.keygen(sideKey("owner.seed"));
+const g1 = ml_dsa65.keygen(sideKey("guardian1.seed"));
+const g2 = ml_dsa65.keygen(sideKey("guardian2.seed"));
+const g3 = ml_dsa65.keygen(sideKey("guardian3.seed"));
 const lane0 = signer.derive(0, 0);
 
 const deployed = lastLine(run("stellar", [
@@ -142,7 +151,7 @@ const deployed = lastLine(run("stellar", [
   "--wasm-hash",
   wasmHash,
   "--source-account",
-  deployer.secret(),
+  "kleidi-deployer",
   "--network",
   "testnet",
   "--salt",
