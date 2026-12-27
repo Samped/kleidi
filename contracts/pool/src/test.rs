@@ -1,5 +1,7 @@
 #![cfg(test)]
 
+extern crate std;
+
 use super::*;
 use crate::fixture::{FIXTURE_A, FIXTURE_B, FIXTURE_C, FIXTURE_PUBS};
 use crate::poseidon::{field_from_label, hash2, hash3};
@@ -111,4 +113,23 @@ fn verifies_real_groth16_fixture() {
         pubs.push_back(canonical_fr(&env, &BytesN::from_array(&env, &bytes)).unwrap());
     }
     assert!(groth16::verify(&env, &proof, &pubs));
+}
+
+#[test]
+fn deposit_cost_does_not_grow_with_the_tree() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register_stellar_asset_contract_v2(Address::generate(&env)).address();
+    let depositor = Address::generate(&env);
+    token::StellarAssetClient::new(&env, &token).mint(&depositor, &1_000);
+    let recipients: Vec<Address> = Vec::new(&env);
+    let pool = env.register(Pool, (token, 1i128, recipients));
+    let client = PoolClient::new(&env, &pool);
+    let mut reads = std::vec::Vec::new();
+    for i in 0..12u8 {
+        client.deposit(&depositor, &BytesN::from_array(&env, &[i; 32]));
+        let used = env.cost_estimate().resources();
+        reads.push(used.disk_read_entries + used.memory_read_entries);
+    }
+    assert_eq!(reads[1], reads[11]);
 }
