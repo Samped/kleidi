@@ -1,0 +1,24 @@
+{
+  "name": "@kleidi/pool",
+  "version": "0.1.0",
+  "description": "Private pool notes and withdraw proofs for Kleidi",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@kleidi/passport": "0.1.0",
+    "@kleidi/shared": "0.1.0",
+    "snarkjs": "0.8.1"
+  }
+}
