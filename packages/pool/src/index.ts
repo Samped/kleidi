@@ -1,15 +1,14 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import * as snarkjs from "snarkjs";
-import { fieldFromLabel, hash } from "../../passport/src/index.ts";
-import { atomicWrite, dataDir, readJson } from "../../shared/src/index.ts";
+import { fieldFromLabel, hash } from "@kleidi/passport";
+import { atomicWrite, circuitsDir, dataDir, projectRoot, readJson } from "@kleidi/shared";
 
 const LEVELS = 8;
 const ZERO = 0n;
-const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const buildDir = join(rootDir, "circuits", "build");
+const rootDir = projectRoot();
+const buildDir = circuitsDir(rootDir);
 const DENOMINATION = 1000000n;
 
 export type PoolNote = {
