@@ -57,13 +57,6 @@ enum DataKey {
 
 fn bump(env: &Env) {
     env.storage().instance().extend_ttl(BUMP / 2, BUMP);
-    let next: u32 = env.storage().instance().get(&DataKey::NextIndex).unwrap_or(0);
-    for index in 0..next {
-        let key = DataKey::Leaf(index);
-        if env.storage().persistent().has(&key) {
-            env.storage().persistent().extend_ttl(&key, BUMP / 2, BUMP);
-        }
-    }
 }
 
 fn recipients(env: &Env) -> Vec<Address> {
