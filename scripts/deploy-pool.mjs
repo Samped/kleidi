@@ -5,7 +5,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
@@ -40,10 +40,14 @@ function curlFriendbot(addr) {
   }
 }
 
+/** Fixed deposit size in stroops. */
+const amount = BigInt(process.env.KLEIDI_POOL_AMOUNT ?? 1_000_000);
 const wallet = JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
-const deployer = Keypair.fromSecret(readFileSync(join(secrets, "deployer.secret"), "utf8").trim());
+// Wallets made by `kleidi init` have no separate deployer, so the fee account deploys.
+const deployerFile = [join(secrets, "deployer.secret"), join(secrets, "fee-payer.secret")].find(existsSync);
+const deployer = Keypair.fromSecret(readFileSync(deployerFile, "utf8").trim());
 const feePayer = Keypair.fromSecret(readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim());
-ensureIdentity(root, "kleidi-deployer", join(secrets, "deployer.secret"));
+ensureIdentity(root, "kleidi-deployer", deployerFile);
 curlFriendbot(deployer.publicKey());
 
 run("stellar", ["contract", "build", "--manifest-path", "contracts/pool/Cargo.toml"]);
@@ -89,9 +93,9 @@ const deployed = lastLine(
     "--token",
     wallet.token,
     "--denomination",
-    "1000000",
+    amount.toString(),
     "--recipients",
-    JSON.stringify([wallet.recipient, feePayer.publicKey()]),
+    JSON.stringify([...new Set([wallet.recipient, feePayer.publicKey()])]),
   ]),
 );
 if (!deployed.includes(poolAddress) && deployed.trim() !== poolAddress) {
@@ -100,8 +104,6 @@ if (!deployed.includes(poolAddress) && deployed.trim() !== poolAddress) {
 }
 curlFriendbot(poolAddress);
 
-const recipients = [wallet.recipient, poolAddress];
-const extra = policyExtra({ recipients, maxPayment: 50000000n, dailyLimit: 200000000n });
 const status = JSON.parse(
   lastLine(
     run("stellar", [
@@ -118,6 +120,17 @@ const status = JSON.parse(
     ]),
   ),
 );
+// Keep the current limits and recipients. Only swap the old pool for the new one.
+const recipients = [
+  ...(wallet.recipients ?? [wallet.recipient]).filter((item) => item !== wallet.poolAddress),
+  poolAddress,
+];
+const policy = { recipients, max_payment: status.max_payment, daily_limit: status.daily_limit };
+const extra = policyExtra({
+  recipients,
+  maxPayment: BigInt(status.max_payment),
+  dailyLimit: BigInt(status.daily_limit),
+});
 const owner = ml_dsa65.keygen(Buffer.from(readFileSync(join(secrets, "owner.seed"), "utf8").trim(), "hex"));
 const message = ownerMessage({
   domain: "kleidi-policy",
@@ -127,16 +140,6 @@ const message = ownerMessage({
   extra,
 });
 const sig = ml_dsa65.sign(message, owner.secretKey, { context: new Uint8Array() });
-const policyPath = join(secrets, "pool-policy.json");
-writeFileSync(
-  policyPath,
-  JSON.stringify({
-    recipients,
-    max_payment: "50000000",
-    daily_limit: "200000000",
-  }),
-  { mode: 0o600 },
-);
 run("stellar", [
   "contract",
   "invoke",
@@ -149,11 +152,7 @@ run("stellar", [
   "--",
   "set_policy",
   "--policy",
-  JSON.stringify({
-    recipients,
-    max_payment: "50000000",
-    daily_limit: "200000000",
-  }),
+  JSON.stringify(policy),
   "--owner_public_key",
   Buffer.from(owner.publicKey).toString("hex"),
   "--owner_sig",
@@ -181,7 +180,7 @@ const poolExtra = Buffer.concat([
   (() => {
     const buf = Buffer.alloc(16);
     buf.writeBigUInt64BE(0n, 0);
-    buf.writeBigUInt64BE(1000000n, 8);
+    buf.writeBigUInt64BE(amount, 8);
     return buf;
   })(),
 ]);
@@ -207,7 +206,7 @@ run("stellar", [
   "--pool",
   poolAddress,
   "--denomination",
-  "1000000",
+  amount.toString(),
   "--owner_public_key",
   Buffer.from(owner.publicKey).toString("hex"),
   "--owner_sig",
@@ -215,7 +214,7 @@ run("stellar", [
 ]);
 
 wallet.poolAddress = poolAddress;
-wallet.poolDenomination = "1000000";
+wallet.poolDenomination = amount.toString();
 wallet.recipients = recipients;
 writeFileSync(join(secrets, "wallet.json"), JSON.stringify(wallet, null, 2), { mode: 0o600 });
 console.log(poolAddress);
