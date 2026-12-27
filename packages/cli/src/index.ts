@@ -1,59 +1,150 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { Kleidi } from "@kleidi/sdk";
-import { dataDir, projectRoot } from "@kleidi/shared";
+import { parseArgs } from "node:util";
+import { Kleidi, xlm } from "@kleidi/sdk";
 
-const secrets = dataDir(projectRoot());
+const HELP = `Setup
+  kleidi init [options]          create keys, deploy and fund a vault, start the signer
+      --recipient <address>      who the agent may pay (repeatable; default: a new test account)
+      --max-payment <xlm>        largest single payment (default 5)
+      --daily-limit <xlm>        most in 24 hours (default 20)
+      --lanes <1-8>              payments that can run at the same time (default 1)
+      --recovery-delay <seconds> wait before guardians can replace keys (default 15)
+      --network <name>           testnet, futurenet, or standalone (default testnet)
+      --rpc-url <url>            use your own RPC server
+      --token <contract>         token to pay with (default XLM)
+      --port <port>              signer port (default 8787)
+      --no-start                 do not start the signer
+  kleidi start | stop            run or stop the signer in the background
+  kleidi signer                  run the signer in this terminal
 
-function loadJson(path: string) {
-  return JSON.parse(readFileSync(path, "utf8"));
-}
+Payments (amounts are in stroops: 10000000 = 1 XLM)
+  kleidi status
+  kleidi check <to> <amount>
+  kleidi pay <to> <amount> [requestId]
+  kleidi fetch <url> <maxPrice>
+  kleidi receipt <requestId>
+  kleidi recover-pending
+  kleidi prove <policy> <provider> <requestId>
 
-function config() {
-  const statePath = join(secrets, "wallet.json");
-  if (!existsSync(statePath)) {
-    throw new Error("missing .secrets/wallet.json; run scripts/deploy-vault.mjs first");
-  }
-  const state = loadJson(statePath);
-  const feePayerSecret = readFileSync(join(secrets, "fee-payer.secret"), "utf8").trim();
-  const signerToken = readFileSync(join(secrets, "signer.token"), "utf8").trim();
-  return {
-    vaultAddress: state.vaultAddress,
-    token: state.token,
-    signerUrl: state.signerUrl ?? "http://127.0.0.1:8787",
-    signerToken,
-    feePayerSecret,
-    recipients: state.recipients ?? [state.recipient],
-    passportAgentId: state.passportAgentId ?? "demo-approved",
-    poolAddress: state.poolAddress,
-    passportAddress: state.passportAddress,
-  };
-}
+Owner and guardians
+  kleidi set-policy <maxPayment> <dailyLimit> <recipient...>
+      (replaces the whole recipient list; include the pool address to keep deposits)
+  kleidi add-lane [laneId]
+  kleidi freeze | unfreeze
+  kleidi freeze-conflict
+  kleidi recover | cancel-recovery
+
+Owner and guardian actions are not available through the agent interface.`;
 
 function print(value: unknown) {
   console.log(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2));
 }
 
+async function runInit(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      recipient: { type: "string", multiple: true, default: [] },
+      "max-payment": { type: "string", default: "5" },
+      "daily-limit": { type: "string", default: "20" },
+      "recovery-delay": { type: "string", default: "15" },
+      lanes: { type: "string", default: "1" },
+      network: { type: "string" },
+      "rpc-url": { type: "string" },
+      token: { type: "string" },
+      port: { type: "string", default: "8787" },
+      "no-start": { type: "boolean", default: false },
+    },
+  });
+  const wholeNumber = (name: string, text: string) => {
+    if (!/^\d+$/.test(text)) throw new Error(`--${name} must be a whole number`);
+    return Number(text);
+  };
+  const { init } = await import("./init.ts");
+  const made = await init({
+    network: values.network,
+    rpcUrl: values["rpc-url"],
+    token: values.token,
+    recipients: values.recipient,
+    maxPayment: xlm(values["max-payment"]),
+    dailyLimit: xlm(values["daily-limit"]),
+    recoveryDelay: wholeNumber("recovery-delay", values["recovery-delay"]),
+    lanes: wholeNumber("lanes", values.lanes),
+    port: wholeNumber("port", values.port),
+    log: (message) => console.error(`- ${message}`),
+  });
+  if (!values["no-start"]) {
+    console.error("- Starting the signer");
+    const { startSigner } = await import("./process.ts");
+    await startSigner();
+  }
+  console.log(`
+Your wallet is ready on ${made.network}.
+
+  Vault      ${made.vaultAddress}
+  Can pay    ${made.recipients.join(", ")}${made.testRecipient ? " (a new test account)" : ""}
+  Keys       ${made.secrets}
+
+Try a payment of 0.1 XLM:
+  npx kleidi pay ${made.recipients[0]} 1000000
+
+Add .secrets to .gitignore. The owner and guardian keys are in that folder too.
+Move them to other devices before the wallet matters to you.`);
+}
+
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  const wallet = await Kleidi.create(config());
+  switch (cmd) {
+    case "init":
+      return runInit(args);
+    case "start":
+      return print(await (await import("./process.ts")).startSigner());
+    case "stop":
+      return print(await (await import("./process.ts")).stopSigner());
+    case "add-lane":
+      return print(await (await import("./ops.mjs")).addLane(Number(args[0] ?? 1)));
+    case "recover":
+      return print(await (await import("./ops.mjs")).guardianRecover());
+    case "cancel-recovery":
+      return print(await (await import("./ops.mjs")).cancelRecovery());
+    case "freeze":
+      return print(await (await import("./ops.mjs")).ownerFreeze());
+    case "unfreeze":
+      return print(await (await import("./ops.mjs")).ownerUnfreeze());
+    case "freeze-conflict":
+      return print(await (await import("./ops.mjs")).conflictFreeze());
+    case "set-policy": {
+      const [maxPayment, dailyLimit, ...recipients] = args;
+      if (!maxPayment || !dailyLimit || !recipients.length) {
+        throw new Error("usage: kleidi set-policy <maxPayment> <dailyLimit> <recipient...>");
+      }
+      const { setPolicy } = await import("./ops.mjs");
+      return print(
+        await setPolicy({ maxPayment: BigInt(maxPayment), dailyLimit: BigInt(dailyLimit), recipients }),
+      );
+    }
+    case "status":
+    case "check":
+    case "pay":
+    case "fetch":
+    case "receipt":
+    case "recover-pending":
+    case "prove":
+      return payment(cmd, args);
+    default:
+      console.log(HELP);
+      if (cmd && !["help", "--help", "-h"].includes(cmd)) throw new Error(`unknown command: ${cmd}`);
+  }
+}
+
+async function payment(cmd: string, args: string[]) {
+  const wallet = await Kleidi.load();
   if (cmd === "status") return print(await wallet.status());
-  if (cmd === "check") {
-    const [to, amount] = args;
-    if (!to || !amount) throw new Error("usage: kleidi check <to> <amount>");
-    return print(await wallet.check({ to, amount: BigInt(amount) }));
-  }
-  if (cmd === "pay") {
-    const [to, amount, requestId] = args;
-    if (!to || !amount) throw new Error("usage: kleidi pay <to> <amount> [requestId]");
-    return print(await wallet.pay({ to, amount: BigInt(amount), requestId: requestId ?? `cli-${Date.now()}` }));
-  }
+  if (cmd === "recover-pending") return print(await wallet.recoverPending());
   if (cmd === "receipt") {
     if (!args[0]) throw new Error("usage: kleidi receipt <requestId>");
     return print(await wallet.receipt(args[0]));
   }
-  if (cmd === "recover-pending") return print(await wallet.recoverPending());
   if (cmd === "prove") {
     const [policy, provider, requestId] = args;
     if (!policy || !provider || !requestId) {
@@ -61,61 +152,27 @@ async function main() {
     }
     return print(await wallet.prove(policy, { provider, requestId }));
   }
-  if (cmd === "add-lane") {
-    const { addLane } = await import("./ops.mjs");
-    return print(await addLane(Number(args[0] ?? 1)));
+  const [target, amount, requestId] = args;
+  if (!target || !amount) throw new Error(`usage: kleidi ${cmd} <${cmd === "fetch" ? "url" : "to"}> <amount>`);
+  if (cmd === "fetch") {
+    const res = await wallet.fetch(target, { maxPrice: BigInt(amount) });
+    console.error(`status ${res.status}`);
+    return console.log(await res.text());
   }
-  if (cmd === "recover") {
-    const { guardianRecover } = await import("./ops.mjs");
-    return print(await guardianRecover());
-  }
-  if (cmd === "freeze-conflict") {
-    const { conflictFreeze } = await import("./ops.mjs");
-    return print(await conflictFreeze());
-  }
-  if (cmd === "freeze") {
-    const { ownerFreeze } = await import("./ops.mjs");
-    return print(await ownerFreeze());
-  }
-  if (cmd === "unfreeze") {
-    const { ownerUnfreeze } = await import("./ops.mjs");
-    return print(await ownerUnfreeze());
-  }
-  if (cmd === "cancel-recovery") {
-    const { cancelRecovery } = await import("./ops.mjs");
-    return print(await cancelRecovery());
-  }
-  if (cmd === "set-policy") {
-    const [maxPayment, dailyLimit, ...recipients] = args;
-    if (!maxPayment || !dailyLimit || !recipients.length) {
-      throw new Error("usage: kleidi set-policy <maxPayment> <dailyLimit> <recipient...>");
-    }
-    const { setPolicy } = await import("./ops.mjs");
-    return print(
-      await setPolicy({ maxPayment: BigInt(maxPayment), dailyLimit: BigInt(dailyLimit), recipients }),
-    );
-  }
-  console.log(`kleidi status
-kleidi check <to> <amount>
-kleidi pay <to> <amount> [requestId]
-kleidi receipt <requestId>
-kleidi recover-pending
-kleidi prove <policy> <provider> <requestId>
-kleidi add-lane [laneId]
-kleidi freeze-conflict
-kleidi recover
-kleidi cancel-recovery
-kleidi freeze
-kleidi unfreeze
-kleidi set-policy <maxPayment> <dailyLimit> <recipient...>
-  (replaces the whole recipient list; include the pool address to keep deposits)
-
-Owner and guardian actions are separate from agent tools.
-Policy, recovery, and key export are not available through the agent interface.`);
+  if (cmd === "check") return print(await wallet.check({ to: target, amount: BigInt(amount) }));
+  return print(await wallet.pay({ to: target, amount: BigInt(amount), requestId }));
 }
 
-// snarkjs keeps worker threads open after a proof, so exit explicitly.
-main().then(() => process.exit(0), (err) => {
-  console.error(err.code ? `${err.code}: ${err.message}` : err.message ?? err);
-  process.exit(1);
-});
+if (process.argv[2] === "signer") {
+  (await import("@kleidi/signer/run")).runSigner();
+} else {
+  // snarkjs keeps worker threads open after a proof, so exit explicitly.
+  main().then(
+    () => process.exit(0),
+    (err) => {
+      console.error(err.code ? `${err.code}: ${err.message}` : (err.message ?? err));
+      if (err.hint) console.error(err.hint);
+      process.exit(1);
+    },
+  );
+}
