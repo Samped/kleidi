@@ -1,12 +1,15 @@
 /** Offline checks for payment outcomes. Uses a real signer and a fake Stellar RPC. */
 import { strict as assert } from "node:assert";
 import { mkdtempSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Keypair, Networks } from "@stellar/stellar-sdk";
 import { startSigner } from "../signer/src/index.ts";
 import { mapContractError } from "./src/errors.ts";
+import { paidFetch } from "./src/fetch.ts";
 import { Kleidi } from "./src/index.ts";
+import { chooseOffer } from "./src/x402.ts";
 
 for (const [number, code] of [
   [1, "FROZEN"], [4, "RECIPIENT_NOT_ALLOWED"], [6, "DAILY_LIMIT_EXCEEDED"], [9, "BAD_LANE"],
@@ -101,8 +104,118 @@ try {
   assert.equal(await wallet.broadcast("lost", tx(5)), "05".repeat(32));
   assert.equal(record("lost").status, "confirmed");
   assert.equal(signer.pending(0), null);
+
+  // Handed to a seller: nobody tells us the hash, so the lane's step and the chain decide.
+  const handOver = (requestId, step) => {
+    signer.signPayment({
+      requestId, step, laneId: 0, token, to, amount: "5", signaturePayloadHex: "11".repeat(32), handedOver: "true",
+    });
+    signer.saveEntry(requestId, "", 130);
+  };
+  let step = 2;
+  let onChain;
+  wallet.lane = async () => ({ step });
+  wallet.findPayment = async () => onChain;
+  chain.latestLedger = 120;
+  handOver("x1", 2);
+  await assert.rejects(wallet.settleLane(0, "x2", null), { code: "PENDING" });
+  assert.equal((await wallet.recoverPending()).results[0].stillInFlight, true);
+  await wallet.settleLane(0, "x1", record("x1")); // The same id may be signed again at the same step.
+
+  // Collected without telling us: found on chain, never paid twice.
+  step = 3;
+  onChain = "0a".repeat(32);
+  await assert.rejects(wallet.settleLane(0, "x1", record("x1")), { code: "ALREADY_PAID" });
+  assert.equal(record("x1").status, "confirmed");
+  assert.equal(record("x1").txHash, onChain);
+
+  // Never collected: released only after it can no longer be taken.
+  onChain = undefined;
+  handOver("x3", 3);
+  chain.latestLedger = 132;
+  await assert.rejects(wallet.settleLane(0, "x4", null), { code: "PENDING" });
+  chain.latestLedger = 133;
+  await wallet.settleLane(0, "x4", null);
+  assert.equal(record("x3").status, "failed");
+
+  // The step moved but the payment cannot be found: free the lane, but never pay that id again.
+  chain.latestLedger = 120;
+  handOver("x5", 3);
+  step = 4;
+  chain.latestLedger = 140;
+  await wallet.settleLane(0, "x6", null);
+  assert.throws(() => handOver("x5", 4), { code: "PENDING" });
 } finally {
   server.close();
 }
-console.log("sdk payment outcome checks ok");
+
+// x402: which offers are paid, and what the seller receives.
+const offer = {
+  scheme: "exact", network: "stellar:testnet", asset: token, amount: "50", payTo: to,
+  maxTimeoutSeconds: 60, extra: { areFeesSponsored: true },
+};
+const terms = (...accepts) => ({ x402Version: 2, resource: { url: "u" }, extensions: { e: 1 }, accepts });
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64");
+const decode = (value) => JSON.parse(Buffer.from(value, "base64").toString("utf8"));
+const payer = { network: "testnet", token };
+const refuses = (accepts, code, opts) =>
+  assert.throws(() => chooseOffer(terms(...accepts), payer, { maxPrice: 100n, ...opts }), { code });
+refuses([], "PAYMENT_NOT_ACCEPTED");
+refuses([{ ...offer, network: "stellar:pubnet" }], "PAYMENT_NOT_ACCEPTED");
+refuses([{ ...offer, asset: "other" }], "PAYMENT_NOT_ACCEPTED");
+refuses([{ ...offer, scheme: "upto" }], "PAYMENT_NOT_ACCEPTED");
+refuses([{ ...offer, extra: {} }], "PAYMENT_NOT_ACCEPTED");
+for (const amount of ["0", "-5", "1.5", "1e9", undefined]) refuses([{ ...offer, amount }], "PAYMENT_NOT_ACCEPTED");
+refuses([{ ...offer, amount: "101" }], "PRICE_TOO_HIGH");
+refuses([offer], "RECIPIENT_NOT_ALLOWED", { recipient: "someone else" });
+assert.equal(chooseOffer(terms({ ...offer, amount: "70" }, offer), payer, { maxPrice: 100n }).amount, "50");
+
+let sellerSays;
+let received;
+const shop = createServer((req, res) => {
+  const signature = req.headers["payment-signature"];
+  if (!signature) return res.writeHead(402, { "payment-required": encode(terms(offer)) }).end("{}");
+  received = decode(signature);
+  return sellerSays(req, res);
+});
+await new Promise((resolve) => shop.listen(0, "127.0.0.1", resolve));
+const url = `http://127.0.0.1:${shop.address().port}/`;
+const handed = [];
+const buy = (hash) =>
+  paidFetch(
+    {
+      ...payer,
+      handOver: async (payment, deliver) => {
+        handed.push(payment);
+        return { ...(await deliver("signed-transaction")), hash };
+      },
+    },
+    url,
+    { maxPrice: 100n, requestId: "mine" },
+  );
+sellerSays = (_req, res) =>
+  res.writeHead(200, { "payment-response": encode({ success: true, transaction: "aa" }) }).end("content");
+assert.equal(await (await buy("aa")).text(), "content");
+assert.deepEqual(handed[0], { to, amount: 50n, requestId: "mine", timeoutSeconds: 60 });
+assert.deepEqual(received, {
+  x402Version: 2, payload: { transaction: "signed-transaction" }, extensions: { e: 1 }, resource: { url: "u" }, accepted: offer,
+});
+sellerSays = (_req, res) =>
+  res.writeHead(402, { "payment-response": encode({ success: false, errorReason: "no funds" }) }).end("{}");
+await assert.rejects(buy(), { code: "PAYMENT_NOT_ACCEPTED", message: /refused the payment: no funds/ });
+await assert.rejects(buy("bb"), { code: "PAYMENT_NOT_ACCEPTED", message: /paid in bb/ });
+const offered = [];
+sellerSays = (req, res) => {
+  offered.push(req.headers["payment-signature"]);
+  const failed = { success: false, errorReason: "settle_exact_stellar_transaction_submission_failed" };
+  return offered.length === 1
+    ? res.writeHead(402, { "payment-response": encode(failed) }).end("{}")
+    : res.writeHead(200).end("second time");
+};
+assert.equal(await (await buy("cc")).text(), "second time");
+assert.equal(offered[0], offered[1], "the same signature is offered again");
+sellerSays = (req) => req.socket.destroy();
+await assert.rejects(buy(), { code: "PENDING", message: /mine/ });
+shop.close();
+console.log("sdk payment outcome and x402 checks ok");
 process.exit(0);
