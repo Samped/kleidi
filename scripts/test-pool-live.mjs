@@ -49,7 +49,7 @@ function invoke(args) {
     {
       encoding: "utf8",
       cwd: root,
-      env: { ...process.env, PATH: `/home/samuel/.local/bin:${process.env.PATH}` },
+      env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:${process.env.PATH}` },
     },
   );
   // The CLI prints the transaction hash and errors on stderr.
