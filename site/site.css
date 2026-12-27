@@ -63,28 +63,39 @@ nav a:hover{color:var(--ink)}
 .cases dd{color:var(--soft);font-size:15px}
 .machine{margin-top:40px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
 .bar{display:flex;justify-content:space-between;align-items:center;padding:2px 8px 2px 20px;border-bottom:1px solid var(--line);font:13.5px var(--mono);color:var(--soft)}
-.parts{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr)}
-#contract{padding:18px 0;min-height:0;font-size:14px;line-height:1.85}
+.parts{display:grid;grid-template-columns:minmax(0,1fr) 370px}
+#contract{padding:18px 0;min-height:0;font-size:13.5px;line-height:1.8}
 .line{display:block;width:max-content;min-width:100%;padding:0 20px;border-left:3px solid transparent;transition:background .25s,opacity .25s;opacity:.8}
 .line.on{opacity:1;background:#2a240f;border-color:var(--brass)}
 .line.bad{opacity:1;background:#34141a;border-color:#ff6b7d}
 .state{border-left:1px solid var(--line);padding:18px 20px;font:13.5px/1.7 var(--mono)}
 .state h3{font:500 13.5px/1.7 var(--mono);color:var(--soft)}
 .state h3.thief{color:#ff8c9a}
-.state dl{display:grid;grid-template-columns:92px minmax(0,1fr);gap:0 12px;margin-bottom:14px}
+.state dl{display:grid;grid-template-columns:98px minmax(0,1fr);gap:0 12px;margin-bottom:14px}
 .state dt{font-weight:400;color:#8a909c}
 .state ol{min-height:3.4em;color:#8a909c}
 .state li{text-decoration:line-through}
 #m-key,#m-step{color:var(--brass)}
-#m-result{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+#m-result{min-height:calc(3.4em + 13px);margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 #m-result.good{color:#5fd6a1}#m-result.bad{color:#ff8c9a}
-.says{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
-.says li{padding:20px;border-top:2px solid transparent;margin-top:-1px;transition:border-color .25s}
+.says{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line)}
+.says li{padding:20px;transition:box-shadow .25s}
 .says li+li{border-left:1px solid var(--line)}
-.says li.on{border-top-color:var(--brass)}
+.says li.on{box-shadow:inset 0 2px var(--brass)}
 .says h3{font-size:16px;margin-bottom:6px}
 .says p{color:var(--soft);font-size:15px}
-.also{margin-top:28px;color:var(--soft);max-width:80ch}
+.sub{margin-top:52px;font-size:20px;font-weight:600;letter-spacing:-.02em}
+.table{margin-top:18px;border:1px solid var(--line);border-radius:8px;background:var(--panel);overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:11px 20px;vertical-align:baseline}
+th{font:13.5px var(--mono);color:var(--soft)}
+tbody tr{border-top:1px solid var(--line)}
+td:first-child{font-weight:500;white-space:nowrap}
+td:nth-child(2),td:nth-child(3){color:var(--soft)}
+td:nth-child(3){font:13.5px var(--mono)}
+td code,.facts code{font:13.5px var(--mono);color:#ffdc73}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 48px;margin-top:32px;font-size:15px}
+.facts dd{color:var(--soft);margin-top:4px}
 .works{margin-top:28px;font-size:15px}
 .works div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;padding:12px 0;border-top:1px solid var(--line)}
 .works dt{font:14px/1.7 var(--mono)}
@@ -111,10 +122,14 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 2
 @media(max-width:860px){nav{display:none}
   .hero .wrap,.two,.even{grid-template-columns:minmax(0,1fr)}
   .show{border-left:0;border-top:1px solid var(--line)}.keyart svg{max-height:270px}
-  .parts,.says{grid-template-columns:minmax(0,1fr)}.state{border-left:0;border-top:1px solid var(--line)}.says li+li{border-left:0;border-top:1px solid var(--line)}
+  .parts,.facts{grid-template-columns:minmax(0,1fr)}.says{grid-template-columns:repeat(2,minmax(0,1fr))}.state{border-left:0;border-top:1px solid var(--line)}.says li:nth-child(odd){border-left:0}.says li:nth-child(n+3){border-top:1px solid var(--line)}
   .cases{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(max-width:700px){
+  thead{display:none}tr{display:grid;padding:12px 16px;gap:2px}td{padding:0}td:nth-child(3){display:none}
+}
 @media(max-width:560px){
+  .says{grid-template-columns:minmax(0,1fr)}.says li+li{border-left:0}.says li+li{border-top:1px solid var(--line)}
   .cases{grid-template-columns:minmax(0,1fr)}
   .works div{grid-template-columns:minmax(0,1fr);gap:0}
   .tabs button{padding:0 12px}
