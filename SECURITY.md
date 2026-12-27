@@ -1,7 +1,5 @@
 # Security
 
-Kleidi is testnet-only hackathon software. It is not audited.
-
 ## Secrets
 
 - Master seeds, fee-payer secrets, and signer tokens live in `.secrets/` and are gitignored.
