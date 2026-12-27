@@ -12,6 +12,16 @@ async function wallet(): Promise<Kleidi | LocalKleidi> {
   return local ?? Kleidi.load();
 }
 
+// The owner lists the sites the agent may buy from, for example https://api.example.com.
+// Without the list there is no fetch tool, so the agent cannot use this server to reach
+// other machines on your network.
+const origins = (process.env.KLEIDI_FETCH_ORIGINS ?? "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean)
+  .map((item) => new URL(item).origin);
+const MAX_BODY = 200_000;
+
 function failure(err: any) {
   const body = { error: err.code ?? "UNKNOWN", message: err.message, hint: err.hint };
   return { content: [{ type: "text" as const, text: json(body) }], isError: true };
@@ -97,6 +107,41 @@ function createServer() {
       }
     },
   );
+
+  if (origins.length) {
+    server.registerTool(
+      "wallet_fetch",
+      {
+        description: `GET a URL and pay if the site asks, using x402. Allowed sites: ${origins.join(", ")}`,
+        inputSchema: z.object({
+          url: z.string(),
+          maxPrice: amount.describe("Most to pay, in the smallest unit of the wallet's token (7 decimals)."),
+          requestId: z
+            .string()
+            .describe("Your own id for this purchase. Reuse it when retrying, so it is never paid twice."),
+        }),
+      },
+      async ({ url, maxPrice, requestId }) => {
+        try {
+          if (!URL.canParse(url) || !origins.includes(new URL(url).origin)) {
+            throw new Error(`this wallet may only fetch from ${origins.join(", ")}`);
+          }
+          const w = await wallet();
+          const res = await w.fetch(url, {
+            maxPrice: BigInt(maxPrice),
+            requestId,
+            // A redirect could lead away from the allowed sites.
+            init: { redirect: "error" },
+          });
+          const text = await res.text();
+          const body = { status: res.status, body: text.slice(0, MAX_BODY), truncated: text.length > MAX_BODY };
+          return { content: [{ type: "text", text: json(body) }], isError: !res.ok };
+        } catch (err: any) {
+          return failure(err);
+        }
+      },
+    );
+  }
 
   return server;
 }
