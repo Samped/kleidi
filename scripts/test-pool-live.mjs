@@ -28,6 +28,7 @@ const wallet = await Kleidi.create({
   feePayerSecret: feePayer.secret(),
   recipients: walletState.recipients ?? [walletState.recipient],
   poolAddress: walletState.poolAddress,
+  poolDenomination: walletState.poolDenomination,
   passportAddress: walletState.passportAddress,
 });
 
@@ -79,8 +80,10 @@ const deposited = await wallet.depositPool({
 });
 syncPoolTree();
 const index = findNoteIndex(note.commitment);
+const amount = BigInt(walletState.poolDenomination ?? 1_000_000);
 const withdrawn = await proveWithdraw({
   index,
+  amount,
   recipient: walletState.recipient,
 });
 const dir = mkdtempSync(join(tmpdir(), "kleidi-pool-"));
@@ -125,6 +128,7 @@ try {
 const otherRecipient = feePayer.publicKey();
 const otherProof = await proveWithdraw({
   index,
+  amount,
   recipient: otherRecipient,
 });
 const otherProofPath = join(dir, "proof-other.json");
