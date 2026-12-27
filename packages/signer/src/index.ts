@@ -29,6 +29,8 @@ export type PendingPayment = {
   commitmentHex?: string;
   /** Someone else sends the transaction, such as an x402 facilitator. */
   handedOver?: boolean;
+  /** What wallet.fetch needs to collect this purchase from the seller later. */
+  purchase?: string;
   status: "pending" | "submitted" | "confirmed" | "failed";
 };
 
@@ -186,6 +188,7 @@ export class KleidiSigner {
     commitmentHex?: string;
     /** Set when someone else sends the transaction, such as an x402 facilitator. */
     handedOver?: string;
+    purchase?: string;
   }) {
     if (!input.requestId || input.requestId.length > 128) {
       const err: any = new Error("invalid requestId");
@@ -278,6 +281,7 @@ export class KleidiSigner {
       requestHash: input.requestHash ?? sha256Hex(input.requestId),
       commitmentHex: input.commitmentHex,
       handedOver: input.handedOver ? true : undefined,
+      purchase: input.purchase,
       status: "pending",
     };
     records[input.requestId] = record;
