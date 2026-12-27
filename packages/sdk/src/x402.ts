@@ -50,19 +50,6 @@ export async function payX402Challenge(
   });
 }
 
-export async function fetchPaid(
-  wallet: Kleidi,
-  url: string,
-  requestId: string,
-  expected: ExpectedPayment,
-) {
-  const first = await fetch(url);
-  if (first.status !== 402) return first;
-  const challenge = await first.json();
-  await payX402Challenge(wallet, challenge, requestId, expected);
-  return fetch(url, { headers: { "x-request-id": requestId } });
-}
-
 export async function fetchPassportPaid(
   wallet: Kleidi,
   url: string,
