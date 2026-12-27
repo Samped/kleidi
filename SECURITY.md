@@ -5,6 +5,9 @@ Kleidi is testnet-only hackathon software. It is not audited.
 ## Secrets
 
 - Master seeds, fee-payer secrets, and signer tokens live in `.secrets/` and are gitignored.
+- `.secrets` is mode 700. Secret files and `wallet.json` are mode 600.
+- Owner and guardian seeds are random. Predictable repeated-byte seeds are rejected.
+- Deploy scripts load Stellar identities from files and do not put Ed25519 seeds on argv.
 - The signer binds to loopback only and requires a bearer token.
 - Logs redact keys whose names look like secrets.
 - Never print or commit seeds.
@@ -13,10 +16,20 @@ Kleidi is testnet-only hackathon software. It is not audited.
 
 - Agents may call only `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`.
 - Passport secrets stay in `.secrets/passport/` and are never printed.
-- Pool note secrets stay in `.secrets/pool/` and are stored encrypted.
+- Pool note secrets stay in `.secrets/pool/` and are stored encrypted. The key is in the same folder, so this protects a copied state file, not a stolen `.secrets` folder.
 - A passport proof is an extra check. It does not replace the ML-DSA payment signature.
 - Policy changes, freeze, and recovery stay on the CLI with owner or guardian ML-DSA keys.
 - The contract enforces recipients, limits, rotation, freeze, and recovery.
+- Canceling recovery restores the freeze state from before the proposal, unless a later freeze happened.
+- Paid APIs accept a receipt only when it is confirmed, pays the expected recipient, covers the quoted price, and the Stellar transaction shows the vault transfer. A receipt can be consumed once.
+- The demo requires POST and a loopback demo token. x402 helpers pay only a caller-pinned recipient, amount, and network.
+- Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
+- Lane spend resets each UTC day. Pool leaves and nullifiers have their TTL extended.
+- The vault rejects a bare transfer to the pool. Pool deposits must include the commitment.
+- Pool withdraw nullifiers identify the note. Recipient and amount stay bound in the proof.
+- Passport proofs are verified on chain. The contract consumes the nullifier. Local consume stays exclusive so two concurrent verifies cannot both accept the same proof.
+- A `requestId` is signed at a new step only when another confirmed payment used the old step, so an unconfirmed payment cannot be paid twice.
+- Each guardian recovery installs a freshly generated master seed.
 - A stolen master seed can derive every future lane key. Rotation does not help in that case.
 
 ## Reporting
