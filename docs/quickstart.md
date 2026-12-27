@@ -72,6 +72,7 @@ try {
 | `ALREADY_PAID` | This `requestId` was already paid. Read it with `wallet.receipt(requestId)` |
 | `PENDING` | The payment was sent but its result is not known yet |
 | `PRICE_TOO_HIGH` | A seller asked for more than `maxPrice`. Nothing was paid |
+| `NOT_DELIVERED` | You paid, but the seller is down. Call `fetch` again with the same `requestId` to collect it without paying again |
 | `PAYMENT_NOT_ACCEPTED` | A seller asked for something this wallet cannot pay, or refused a payment. The message says which |
 
 After `PENDING`, keep the same `requestId`. Run `npx kleidi recover-pending`, or call `wallet.recoverPending()`, then retry. A new `requestId` could pay a second time.
@@ -84,6 +85,8 @@ console.log(await response.json());
 ```
 
 If the API asks for payment, the wallet pays once and repeats the request. It never pays more than `maxPrice`, and never pays an address the vault does not allow.
+
+If the seller goes down after you pay, `fetch` keeps trying for about 40 seconds. After that it throws `NOT_DELIVERED`. Call it again with the same `requestId`, also in `err.requestId`, within 24 hours. This works even if your program crashed, as long as you passed your own `requestId`. It applies to sellers that use `@kleidi/seller`.
 
 ## Next
 
