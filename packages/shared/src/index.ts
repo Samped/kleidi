@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -34,6 +35,21 @@ export function atomicWrite(path: string, data: string, mode = 0o600) {
   const tmp = `${path}.${randomBytes(8).toString("hex")}.tmp`;
   writeFileSync(tmp, data, { mode });
   renameSync(tmp, path);
+}
+
+/**
+ * Folder that holds .secrets and circuits/build. Inside this repository it is the
+ * repository root. For an installed package it is KLEIDI_HOME or the current folder.
+ */
+export function projectRoot(): string {
+  if (process.env.KLEIDI_HOME) return process.env.KLEIDI_HOME;
+  const here = dirname(fileURLToPath(import.meta.url));
+  return here.split(/[\\/]/).includes("node_modules") ? process.cwd() : join(here, "../../..");
+}
+
+/** Compiled circuits and proving keys. */
+export function circuitsDir(rootDir: string): string {
+  return process.env.KLEIDI_CIRCUITS_DIR ?? join(rootDir, "circuits", "build");
 }
 
 /** Private data folder. Tests set KLEIDI_DATA_DIR so they never touch real wallet state. */
