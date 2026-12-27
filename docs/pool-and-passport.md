@@ -1,6 +1,6 @@
 # Private pool and passport
 
-Two experimental extras. They are not part of `kleidi init`. They need a clone of this repository, Rust, and the Stellar CLI, and run on testnet only.
+Two experimental extras. They are not part of `kleidi init`. They need a clone of this repository, Rust, and the Stellar CLI, and run on testnet only. The setup commands also need [circom](https://docs.circom.io) and the powers-of-tau file `circuits/ptau/ppot_0080_14.ptau`, which is not in git.
 
 ## Private pool
 
