@@ -14,7 +14,11 @@ const wallet = await Kleidi.create({
   signerToken: readFileSync(join(root, ".secrets", "signer.token"), "utf8").trim(),
   feePayerSecret: readFileSync(join(root, ".secrets", "fee-payer.secret"), "utf8").trim(),
 });
-const res = await fetchPaid(wallet, "http://127.0.0.1:8790/data", `paid-api-${Date.now()}`);
+const res = await fetchPaid(wallet, "http://127.0.0.1:8790/data", `paid-api-${Date.now()}`, {
+  recipient: state.recipient,
+  amount: 1000000n,
+  network: "stellar:testnet",
+});
 console.log("status", res.status);
 console.log(await res.text());
 if (res.status !== 200) process.exit(1);
