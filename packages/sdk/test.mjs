@@ -75,7 +75,7 @@ try {
 
   // It lands late: a retry reports it as paid instead of paying again.
   chain.status = "SUCCESS";
-  await assert.rejects(wallet.settleLane(0, "slow", record("slow")), /already paid/);
+  await assert.rejects(wallet.settleLane(0, "slow", record("slow")), { code: "ALREADY_PAID" });
   assert.equal(record("slow").status, "confirmed");
 
   // It never lands: once expired, the lane is released and the same step can be signed again.
