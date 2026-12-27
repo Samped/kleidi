@@ -145,6 +145,28 @@ try {
   chain.latestLedger = 140;
   await wallet.settleLane(0, "x6", null);
   assert.throws(() => handOver("x5", 4), { code: "PENDING" });
+
+  // A purchase is remembered by the signer, so it can be collected after a crash.
+  const buyAt = (requestId, at) => {
+    signer.signPayment({
+      requestId, step: at, laneId: 0, token, to, amount: "5", signaturePayloadHex: "11".repeat(32), purchase: "saved",
+    });
+    signer.saveEntry(requestId, "", 170);
+    signer.mark(requestId, "submitted", "0b".repeat(32));
+  };
+  assert.equal(await wallet.paidPurchase("unknown"), null);
+  buyAt("bought", 4);
+  chain.status = "NOT_FOUND";
+  await assert.rejects(wallet.paidPurchase("bought"), { code: "PENDING" });
+  chain.status = "SUCCESS";
+  assert.deepEqual(await wallet.paidPurchase("bought"), {
+    purchase: "saved", hash: "0b".repeat(32), payer: wallet.feePayer.publicKey(),
+  });
+  // Never landed: nothing to collect, so the caller gets a fresh offer.
+  buyAt("expired", 5);
+  chain.status = "NOT_FOUND";
+  chain.latestLedger = 171;
+  assert.equal(await wallet.paidPurchase("expired"), null);
 } finally {
   server.close();
 }
@@ -185,6 +207,7 @@ const buy = (hash) =>
   paidFetch(
     {
       ...payer,
+      paidPurchase: async () => null,
       handOver: async (payment, deliver) => {
         handed.push(payment);
         return { ...(await deliver("signed-transaction")), hash };
