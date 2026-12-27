@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const own = ["index.html", "site.css", "site.js", "dashboard.png"];
 // Kept in one place, with the dashboard.
 const shared = [
-  "key.js", "icon.svg",
+  "icon.svg",
   "fonts/geist.woff2", "fonts/geist.LICENSE.txt",
   "fonts/geist-mono.woff2", "fonts/geist-mono.LICENSE.txt",
 ];
