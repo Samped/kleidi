@@ -1,7 +1,21 @@
 {
   "name": "kleidi",
-  "version": "0.1.0",
-  "description": "Command line tool for a Kleidi vault",
+  "version": "0.1.1",
+  "description": "Quantum-resistant wallet for AI agents on Stellar. Changes its key after every payment",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments",
+    "wallet",
+    "agent-wallet",
+    "post-quantum",
+    "ml-dsa",
+    "x402",
+    "mcp",
+    "cli"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {
@@ -31,11 +45,11 @@
     "ui"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.0",
-    "@kleidi/sdk": "0.1.0",
-    "@kleidi/seller": "0.1.0",
-    "@kleidi/shared": "0.1.0",
-    "@kleidi/signer": "0.1.0",
+    "@kleidi/encoding": "0.1.1",
+    "@kleidi/sdk": "0.1.1",
+    "@kleidi/seller": "0.1.1",
+    "@kleidi/shared": "0.1.1",
+    "@kleidi/signer": "0.1.1",
     "@noble/post-quantum": "0.8.1",
     "@stellar/stellar-sdk": "17.5.0"
   }

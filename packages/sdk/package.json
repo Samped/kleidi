@@ -1,7 +1,20 @@
 {
   "name": "@kleidi/sdk",
-  "version": "0.1.0",
-  "description": "Pay from a Kleidi vault on Stellar testnet",
+  "version": "0.1.1",
+  "description": "Let code and AI agents pay on Stellar, within limits a smart contract enforces",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments",
+    "wallet",
+    "agent-wallet",
+    "post-quantum",
+    "x402",
+    "usdc",
+    "sdk"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {
@@ -30,12 +43,12 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.0",
-    "@kleidi/shared": "0.1.0",
+    "@kleidi/encoding": "0.1.1",
+    "@kleidi/shared": "0.1.1",
     "@stellar/stellar-sdk": "17.5.0"
   },
   "peerDependencies": {
-    "@kleidi/passport": "0.1.0"
+    "@kleidi/passport": "0.1.1"
   },
   "peerDependenciesMeta": {
     "@kleidi/passport": {

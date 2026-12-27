@@ -1,7 +1,14 @@
 {
   "name": "@kleidi/shared",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared helpers for Kleidi packages",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {

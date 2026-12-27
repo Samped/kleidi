@@ -58,6 +58,10 @@ try {
     assert(paths.includes("LICENSE") && paths.includes("dist/index.js"), `${manifest.name} is missing files`);
     assert(!paths.some((path) => /secret|seed|\.env|test/.test(path)), `${manifest.name} contains files it should not`);
     checkImports({ name, manifest }, dir);
+    const readme = readFileSync(join(dir, "README.md"), "utf8");
+    assert(readme.length > 500, `${manifest.name} needs a README, because npm shows it as the package page`);
+    // Relative links and pictures do not work on npm.
+    for (const [, to] of readme.matchAll(/(?:\]\(|src="|href=")([^)"]+)/g)) assert(/^https:/.test(to), `${manifest.name} README links to ${to}`);
     packages.set(manifest.name, { manifest, filename, data: readFileSync(join(temp, filename)) });
   }
 

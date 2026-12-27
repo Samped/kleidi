@@ -1,7 +1,20 @@
 {
   "name": "@kleidi/mcp",
-  "version": "0.1.0",
-  "description": "MCP server that lets an agent pay from a Kleidi vault",
+  "version": "0.1.1",
+  "description": "MCP server that gives an AI agent a Stellar wallet it can use but not control",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "agent-wallet",
+    "claude",
+    "x402"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {
@@ -29,7 +42,7 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/sdk": "0.1.0",
+    "@kleidi/sdk": "0.1.1",
     "@modelcontextprotocol/server": "2.6.0",
     "zod": "4.6.7"
   }

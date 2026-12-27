@@ -1,7 +1,17 @@
 {
   "name": "@kleidi/pool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Private pool notes and withdraw proofs for Kleidi",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments",
+    "zero-knowledge",
+    "groth16",
+    "privacy"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {
@@ -26,8 +36,8 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/passport": "0.1.0",
-    "@kleidi/shared": "0.1.0",
+    "@kleidi/passport": "0.1.1",
+    "@kleidi/shared": "0.1.1",
     "snarkjs": "0.8.1"
   }
 }

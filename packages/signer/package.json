@@ -1,7 +1,17 @@
 {
   "name": "@kleidi/signer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local ML-DSA-65 signer for a Kleidi vault",
+  "keywords": [
+    "kleidi",
+    "stellar",
+    "soroban",
+    "ai-agents",
+    "payments",
+    "post-quantum",
+    "ml-dsa",
+    "signer"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/Samped/kleidi#readme",
   "repository": {
@@ -33,8 +43,8 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.0",
-    "@kleidi/shared": "0.1.0",
+    "@kleidi/encoding": "0.1.1",
+    "@kleidi/shared": "0.1.1",
     "@noble/post-quantum": "0.8.1"
   }
 }
