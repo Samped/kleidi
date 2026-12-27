@@ -53,6 +53,7 @@ assert.throws(() => signer.mark("r1", "confirmed", "abc"), /transaction hash/);
 signer.mark("r1", "confirmed", "ab".repeat(32));
 assert.throws(() => signer.mark("r1", "failed"), /cannot change/);
 assert.equal(signer.records().r1.status, "confirmed");
+assert(signer.records().r1.confirmedAt >= signer.records().r1.createdAt);
 assert.equal(signer.records().r1.requestHash.length, 64);
 assert.throws(
   () =>
