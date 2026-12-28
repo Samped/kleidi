@@ -1,4 +1,5 @@
-// Email login and the list of linked vaults, kept by Supabase. No key ever goes there.
+// Email login, the linked vaults and the online wallets, kept by Supabase. Wallets are encrypted
+// before they get here, by online.js.
 
 import { SUPABASE_KEY, SUPABASE_URL } from "./config.js";
 
@@ -24,12 +25,12 @@ function keep(data) {
   else localStorage.removeItem(SAVED);
 }
 
-async function send(path, { method = "POST", body, token } = {}) {
+async function send(path, { method = "POST", body, token, prefer } = {}) {
   let res;
   try {
     res = await fetch(base + path, {
       method,
-      headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${token ?? SUPABASE_KEY}`, "content-type": "application/json" },
+      headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${token ?? SUPABASE_KEY}`, "content-type": "application/json", ...(prefer && { prefer }) },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
@@ -67,11 +68,17 @@ async function renew() {
   }
 }
 
-async function rest(path, options) {
+/** Proof of the login, renewed when it is about to run out. */
+export async function token() {
   if (!session) throw problem("LOGGED_OUT", "Log in first.");
   if (session.until - Date.now() < 60_000) await (renewing ??= renew().finally(() => (renewing = undefined)));
+  return session.access;
+}
+
+async function rest(path, options) {
+  const access = await token();
   try {
-    return await send(`/rest/v1/${path}`, { ...options, token: session.access });
+    return await send(`/rest/v1/${path}`, { ...options, token: access });
   } catch (err) {
     if (err.code === "LOGGED_OUT") keep(null);
     throw err;
@@ -85,6 +92,22 @@ export const linkVault = (address, name) => rest("vaults", { body: { address, na
 });
 export const renameVault = (address, name) => rest(`vaults?address=eq.${address}`, { method: "PATCH", body: { name } });
 export const unlinkVault = (address) => rest(`vaults?address=eq.${address}`, { method: "DELETE" });
+
+const whole = "return=representation";
+/** Online wallets, without their contents. */
+export const wallets = () => rest("wallets?select=id,address,version,locks&order=created_at", { method: "GET" }).catch((err) => {
+  // The database is older than this page. Everything else still works.
+  if (err.code === "PGRST205") return [];
+  throw err;
+});
+export const readWallet = async (id) => (await rest(`wallets?id=eq.${id}&select=id,address,version,locks,data`, { method: "GET" }))[0];
+export const walletVersion = async (id) => (await rest(`wallets?id=eq.${id}&select=version`, { method: "GET" }))[0]?.version;
+export const addWallet = (row) => rest("wallets", { body: row });
+/** Save over one known version. False means that another tab or device saved first. */
+export const saveWallet = async (id, version, changes) =>
+  (await rest(`wallets?id=eq.${id}&version=eq.${version}&select=version`, { method: "PATCH", body: { ...changes, version: version + 1 }, prefer: whole })).length === 1;
+export const deleteWallet = (id) => rest(`wallets?id=eq.${id}`, { method: "DELETE" });
+
 export async function deleteAccount() {
   await rest("rpc/delete_me", { body: {} });
   keep(null);

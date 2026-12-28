@@ -1,11 +1,11 @@
 # Turn on login for the website
 
-Login uses Supabase. It stores each person's email and the vault addresses they linked. It never holds a key.
+Login uses Supabase. It stores each person's email, the vault addresses they linked, and their online wallets. The wallets are encrypted in the browser, so Supabase cannot read the keys.
 
 ## 1. Make the project
 
 1. Open an account at [supabase.com](https://supabase.com) and create a project.
-2. In **SQL Editor**, paste all of [supabase.sql](supabase.sql) and click **Run**.
+2. In **SQL Editor**, paste all of [supabase.sql](supabase.sql) and click **Run**. Do this again whenever that file changes. It keeps what is stored.
 
 ## 2. Connect an email service
 

@@ -30,7 +30,7 @@ export function testAccounts({ lifetime = 3600 } = {}) {
       const email = String(body.email).toLowerCase();
       if (codes.get(email)?.code !== body.token) return [403, { error_code: "otp_expired", msg: "Token has expired or is invalid" }];
       codes.delete(email);
-      if (!users.has(email)) users.set(email, { id: randomUUID(), email, vaults: [] });
+      if (!users.has(email)) users.set(email, { id: randomUUID(), email, vaults: [], wallets: [] });
       return start(users.get(email));
     }
     if (path === "/auth/v1/token") {
@@ -41,12 +41,22 @@ export function testAccounts({ lifetime = 3600 } = {}) {
     const login = access.get(token);
     if (!login || login.until < Date.now()) return [401, { code: "PGRST301", message: "JWT expired" }];
     const { user } = login;
+    if (path === "/auth/v1/user") return [200, { id: user.id, email: user.email }];
     if (path === "/auth/v1/logout") return access.delete(token), [204];
     if (path === "/rest/v1/rpc/delete_me") {
       users.delete(user.email);
       for (const [key, item] of access) if (item.user === user) access.delete(key);
       for (const [key, item] of refresh) if (item === user) refresh.delete(key);
       return [204];
+    }
+    if (path === "/rest/v1/wallets") {
+      const is = (name) => url.searchParams.get(name)?.replace(/^eq\./, "");
+      const mine = user.wallets.filter((item) => (!is("id") || item.id === is("id")) && (!is("version") || String(item.version) === is("version")));
+      if (method === "GET") return [200, mine.map((item) => Object.fromEntries(is("select").split(",").map((name) => [name, item[name]])))];
+      if (method === "POST") return user.wallets.push({ address: null, version: 1, ...body }), [201];
+      if (method === "PATCH") for (const item of mine) Object.assign(item, body);
+      if (method === "DELETE") user.wallets = user.wallets.filter((item) => !mine.includes(item));
+      return method === "PATCH" ? [200, mine.map(({ version }) => ({ version }))] : [204];
     }
     if (path !== "/rest/v1/vaults") return [404, { message: "not found" }];
     const address = url.searchParams.get("address")?.replace(/^eq\./, "");
@@ -61,7 +71,7 @@ export function testAccounts({ lifetime = 3600 } = {}) {
     if (method === "DELETE") user.vaults = user.vaults.filter((item) => item.address !== address);
     return [204];
   };
-  return async (req, res, prefix) => {
+  const handle = async (req, res, prefix) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const url = new URL(req.url.slice(prefix.length), "http://localhost");
@@ -69,4 +79,7 @@ export function testAccounts({ lifetime = 3600 } = {}) {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(body && JSON.stringify(body));
   };
+  /** For the relay, which asks who is calling. */
+  handle.check = async (authorization) => access.has((authorization ?? "").replace("Bearer ", ""));
+  return handle;
 }
