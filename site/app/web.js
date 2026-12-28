@@ -359,7 +359,7 @@ function showCreate(why = "") {
     h("h1", {}, waiting ? "Finish your wallet" : "Create your wallet"),
     h("p", { class: "soft" }, waiting
       ? "Your wallet was only half made. Enter its password to carry on."
-      : "You get your own vault on Stellar with 10,000 test XLM. You set its limits, and each payment uses a new key. The password locks your keys before they are saved to your account."),
+      : "You get your own vault on Stellar with 10,000 test XLM. Choose a password for this wallet. It is not for logging in: you need it only to pay or change something."),
     h("form", { novalidate: true, onsubmit: (event) => {
       event.preventDefault();
       const typed = waiting ? password.input.value : password.value();
@@ -377,8 +377,9 @@ function showCreate(why = "") {
         // The next try carries on from here, and needs the same password.
         if (online.unfinished() && !waiting) showCreate(`${err.message} Your progress is saved, so you can carry on.`);
       });
-    } }, waiting ? password.el : password.parts, problem, h("div", { class: "row" }, make, linked.length > 0 && h("a", { class: "btn", href: "#account" }, "Cancel")), progress),
-    !waiting && h("p", { class: "note" }, "Already have a wallet on your computer? ", h("a", { href: "#link" }, "Link it instead"))));
+    } }, waiting ? password.el : password.parts, problem, h("div", { class: "row" }, make, linked.length > 0 && h("a", { class: "btn", href: "#account" }, "Your account")), progress),
+    linked.length > 0 && h("p", { class: "note" }, "You also have: ", linked.map((item, i) => [i > 0 && ", ", h("a", { href: `#${item.address}/wallet` }, item.name || short(item.address))]).flat()),
+    !waiting && !linked.length && h("p", { class: "note" }, "Already have a wallet on your computer? ", h("a", { href: "#link" }, "Link it instead"))));
   password.input.focus();
 }
 
@@ -650,6 +651,7 @@ function connectHelp(what) {
       ? `${computer.error?.message ?? ""} Start it in your wallet’s folder to ${what}, and keep that terminal open. If your browser asks to reach devices or apps on this computer, allow it.`
       : `Your keys stay on your computer, so it has to be connected to ${what}. Run this in your wallet’s folder, then click “Link to my online account”.`),
     h("div", { class: "code" }, h("div", {}, h("code", {}, "npx kleidi ui"), copyButton("Copy", "npx kleidi ui", "Command"))),
+    !known && h("p", { class: "note" }, "Don’t want to use a terminal? ", h("a", { href: "#create" }, "Create a wallet that works right here"), "."),
     known && h("p", { class: "note" }, "Still not working? Click “Link to my online account” in your dashboard again. Safari does not allow this connection, so use Chrome, Edge or Firefox."),
     known && h("div", { class: "row note" }, retry));
 }
@@ -999,9 +1001,12 @@ async function go() {
   if (address === "link") return showLink();
   if (address === "create") return showCreate();
   if (!address) {
+    // Making a wallet comes right after the login. A vault that is only linked does not replace it.
+    const mine = online.addresses();
+    if (!mine.length) return showCreate();
     const last = store.get("kleidi-open");
-    const first = linked.find((item) => item.address === last) ?? linked[0];
-    return first ? location.replace(`#${first.address}/wallet`) : showCreate();
+    const first = linked.some((item) => item.address === last) ? last : mine[0];
+    return location.replace(`#${first}/wallet`);
   }
   if (!contractBytes(address)) return message("That link is not complete", "It does not hold a full vault address.", h("a", { class: "btn", href: "#" }, "Your wallet"));
   if (!shared && !linked.some((item) => item.address === address)) return showLink(address);
