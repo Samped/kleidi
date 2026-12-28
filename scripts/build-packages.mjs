@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Compile every package to packages/<name>/dist, in dependency order. */
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,5 +18,8 @@ for (const name of ["shared", "encoding", "signer", "passport", "pool", "seller"
     const text = readFileSync(join(dir, "src", file), "utf8");
     writeFileSync(join(dir, "dist", file), text.replace(/(from "\.\/[^"]+)\.ts"/g, '$1.js"'));
   }
+  // npm makes commands runnable only when it installs, so a rebuild has to do it again.
+  const { bin = {} } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  for (const file of Object.values(bin)) chmodSync(join(dir, file), 0o755);
 }
 console.log("packages built");
