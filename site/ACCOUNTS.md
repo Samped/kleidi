@@ -18,13 +18,12 @@ Codes sent from a domain you own are much less likely to land in spam.
 
 ## 3. Put the code in the emails
 
-In **Authentication**, open the email templates. Change both **Confirm signup** (new people) and **Magic Link** (people coming back) to this:
+In **Authentication**, open the email templates. For both **Confirm sign up** (new people) and **Magic link or OTP** (people coming back):
 
-```html
-<h2>Your Kleidi code</h2>
-<p>Enter this code to log in: <strong>{{ .Token }}</strong></p>
-<p>If you did not ask for it, ignore this email.</p>
-```
+1. Set the subject to `Your Kleidi code`.
+2. Replace the whole body with [email.html](email.html). Keep `{{ .Token }}`: Supabase puts the code there.
+
+The logo in the email loads from the website, so publish the website first.
 
 ## 4. Tell the website where it is
 

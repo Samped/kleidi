@@ -8,7 +8,7 @@ import { buildDocs } from "./docs-site.mjs";
 import { testAccounts } from "./test-accounts.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const own = ["index.html", "site.css", "site.js", "docs.css", "docs.js", "dashboard.png",
+const own = ["index.html", "site.css", "site.js", "docs.css", "docs.js", "dashboard.png", "email-logo.png",
   "app/index.html", "app/web.css", "app/web.js", "app/chain.js",
   "app/account.js", "app/device.js", "app/config.js"];
 // Kept in one place, with the dashboard.
