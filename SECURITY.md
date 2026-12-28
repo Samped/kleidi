@@ -26,6 +26,7 @@
 - The passport API still checks payments through the buyer's wallet receipt, so it is a single-machine demo, not a pattern for real sellers.
 - `wallet.fetch` never pays above `maxPrice`. The vault's recipient list applies as well.
 - The dashboard (`kleidi ui`) listens on loopback only. Every request needs a random key from the link in the terminal, and requests under another host name are refused. Whoever has the link can pay approved addresses within the limits until the dashboard stops. If the folder has no wallet, the page can create one with test money. The browser is opened with a ticket that works once, so the real key is not visible in the list of running programs. It shows owner commands but cannot run them, and never sends keys, signed payments, or purchase challenges to the page.
+- The web app at samped.github.io/kleidi/app only reads public data from Stellar. It has no server, holds no keys, and cannot pay. The vault address is not a password: anyone who has it can see the same details on Stellar.
 - The demo requires POST and a loopback demo token. The passport helper pays only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
 - Lane spend resets each UTC day.

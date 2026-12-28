@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://soroban-testnet.stellar.org; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Your wallet, Kleidi</title>
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="web.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="../index.html"><img src="../logo.svg" alt="Kleidi" width="92" height="30"></a>
+  <nav id="tabs" aria-label="Main" hidden></nav>
+  <div class="account" id="account"></div>
+</header>
+<div id="notices" aria-live="polite"></div>
+<main id="main"><p class="loading">Loading…</p></main>
+<div id="toast" role="status"></div>
+<script type="module" src="web.js"></script>
+</body>
+</html>

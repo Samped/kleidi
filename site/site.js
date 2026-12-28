@@ -386,7 +386,7 @@ show("Pay");
 
 for (const [what, command] of [
   ["make a folder for your wallet", "mkdir my-agent && cd my-agent"],
-  ["open your dashboard", "npx kleidi ui"],
+  ["create your wallet", "npx kleidi ui"],
 ]) {
   const row = document.createElement("li");
   const words = document.createElement("div");

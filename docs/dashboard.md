@@ -34,3 +34,13 @@ It answers only on your own computer and loads nothing from other sites.
 | `--demo` | off | Use the demo wallet even if you have a real one |
 
 Payments made before the signer recorded times show "Earlier". Restart an older signer to get times for new ones.
+
+## See your wallet from any browser
+
+The [web app](https://samped.github.io/kleidi/app/) shows your balance, payments, receipts, keys, and limits without the command line. Click **Copy address** in the dashboard, then log in to the web app with that address.
+
+It can only look. It has no server and no keys, so it cannot pay or change anything, and it never asks for a key. Your browser reads the vault straight from Stellar.
+
+- **There is no password.** Everything it shows is already public on Stellar, so anyone who has your vault address can see it too.
+- **It shows about a week of payments,** because that is how long Stellar's public server keeps them. Your browser remembers the ones it has seen until you log out.
+- **Request IDs are missing.** They are kept only on your computer, in the dashboard.

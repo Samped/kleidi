@@ -7,10 +7,11 @@ import { fileURLToPath } from "node:url";
 import { buildDocs } from "./docs-site.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const own = ["index.html", "site.css", "site.js", "docs.css", "docs.js", "dashboard.png"];
+const own = ["index.html", "site.css", "site.js", "docs.css", "docs.js", "dashboard.png",
+  "app/index.html", "app/web.css", "app/web.js", "app/chain.js"];
 // Kept in one place, with the dashboard.
 const shared = [
-  "icon.svg", "logo.svg",
+  "icon.svg", "logo.svg", "app.css", "key.js",
   "fonts/geist.woff2", "fonts/geist.LICENSE.txt",
   "fonts/geist-mono.woff2", "fonts/geist-mono.LICENSE.txt",
 ];
@@ -33,8 +34,8 @@ if (process.argv.includes("--build")) {
   const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json" };
   const port = Number(process.env.PORT ?? 4750);
   createServer((req, res) => {
-    const name = new URL(req.url, "http://localhost").pathname.slice(1).replace(/^$|(?<=^docs\/)$/, "index.html");
-    if (name === "docs") return res.writeHead(302, { location: "/docs/" }).end();
+    const name = new URL(req.url, "http://localhost").pathname.slice(1).replace(/^$|(?<=^(docs|app)\/)$/, "index.html");
+    if (name === "docs" || name === "app") return res.writeHead(302, { location: `/${name}/` }).end();
     if (name.startsWith("docs/")) {
       try {
         // Built again each time, so an edited guide shows after a reload.
