@@ -965,7 +965,7 @@ function header(current) {
   $("account").replaceChildren(...[
     vault && (pick || h("span", { class: "who-am-i" }, nameOf(vault.address))),
     h("a", { href: "#account" }, "Account"),
-    h("button", { type: "button", class: "quiet", onclick: logOut }, "Log out"),
+    h("button", { type: "button", class: "btn", onclick: logOut }, "Log out"),
   ].filter(Boolean));
 }
 

@@ -9,6 +9,7 @@
 .row a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
 .help{align-self:start}.flush{padding-top:0}
 .account{margin-left:auto;display:flex;align-items:center;gap:6px 14px;font:13px var(--mono);color:var(--soft)}
+.account .btn{min-height:36px;color:var(--ink);font-size:13px}
 .login{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px 80px;align-items:start}
 .login h1+p{margin:14px 0 28px;color:var(--soft);max-width:52ch}
 .login form{gap:14px}
