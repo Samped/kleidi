@@ -62,6 +62,17 @@ Do not retry these in a loop. The answer will not change by itself.
 | `BAD_LANE` | That lane does not exist | Leave out `laneId`, or run `kleidi add-lane` |
 | `UNKNOWN` | Anything else | The message has the details |
 
+## npm audit warns about axios
+
+The Stellar SDK asks for `axios` 1.20.0, which has known security problems. npm lists the warning once for every package that depends on it, so one problem can show as eight. The fix is to use a newer `axios`. In your project folder, run:
+
+```bash
+npm pkg set overrides.axios=1.23.0
+npm install
+```
+
+`npm audit` should then stop naming `axios`. Do this in your own project, because npm ignores this setting when it comes from a package you install.
+
 ## From the contract
 
 If you call the vault yourself, you see its numbers instead:

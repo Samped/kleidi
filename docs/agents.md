@@ -5,6 +5,7 @@
 First [create a wallet](quickstart.md), [connect your online wallet](dashboard.md#use-your-online-wallet-on-a-computer), or use the pretend one that these examples start with. Then, in the same folder:
 
 ```bash
+npm init -y && npm pkg set overrides.axios=1.23.0
 npm install @kleidi/mcp
 ```
 

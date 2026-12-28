@@ -3,6 +3,7 @@
 `@kleidi/seller` puts a price on a route. Kleidi wallets and other [x402](https://docs.x402.org) wallets on Stellar can pay it. The server needs only the address to be paid. It holds no keys.
 
 ```bash
+npm init -y && npm pkg set overrides.axios=1.23.0
 npm install @kleidi/seller express
 ```
 

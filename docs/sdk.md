@@ -1,6 +1,7 @@
 # SDK reference
 
 ```bash
+npm init -y && npm pkg set overrides.axios=1.23.0
 npm install @kleidi/sdk
 ```
 

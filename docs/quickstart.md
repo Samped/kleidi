@@ -12,7 +12,7 @@ npm install kleidi @kleidi/sdk
 npx kleidi init
 ```
 
-The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for and `npm audit` warns about. Run it before you install.
+The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for and `npm audit` warns about. Run it before you install. Already installed? See [how to fix it](errors.md#npm-audit-warns-about-axios).
 
 `init` creates the keys, deploys a vault, adds test XLM, and starts the signer. If it stops halfway, run it again in the same folder and it carries on.
 
