@@ -40,6 +40,10 @@ export function loadState() {
   return JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
 }
 
+function saveState(changes) {
+  atomicWrite(join(secrets, "wallet.json"), JSON.stringify({ ...loadState(), ...changes }, null, 2));
+}
+
 export function jsonSafe(value) {
   return JSON.parse(
     JSON.stringify(value, (_, v) => {
@@ -106,13 +110,13 @@ async function invoke(fn, args = []) {
   return { hash, result: result ? scValToNative(result) : null };
 }
 
-function loadGuardian(name) {
-  return ml_dsa65.keygen(Buffer.from(readFileSync(join(secrets, name), "utf8").trim(), "hex"));
+function ownKeys(name, whose) {
+  const path = join(secrets, name);
+  if (!existsSync(path)) throw new Error(`the ${whose} key is not on this computer; do this where it is, such as your online dashboard`);
+  return ml_dsa65.keygen(Buffer.from(readFileSync(path, "utf8").trim(), "hex"));
 }
-
-function loadOwner() {
-  return ml_dsa65.keygen(Buffer.from(readFileSync(join(secrets, "owner.seed"), "utf8").trim(), "hex"));
-}
+const loadGuardian = (name) => ownKeys(name, "guardian");
+const loadOwner = () => ownKeys("owner.seed", "owner");
 
 function signPaymentLocal({ keys, nextKeys, laneId, step, payload, to, amount }) {
   const state = loadState();
@@ -344,6 +348,9 @@ export async function guardianRecover() {
     copyFileSync(liveSeed, join(secrets, "signer", `master.seed.prev-${pending.stamp}`));
   }
   copyFileSync(join(secrets, `signer-recovery-${pending.stamp}`, "master.seed"), liveSeed);
+  // Every lane now belongs to this wallet, so computers that were connected no longer are.
+  computers().forEach(forgetComputer);
+  if (loadState().lanes) saveState({ lanes: undefined });
   unlinkSync(pendingRecoveryPath);
   return {
     note: "The delay passed and the vault now uses the new lane keys.",
@@ -446,7 +453,7 @@ export async function setPolicy({ maxPayment, dailyLimit, recipients }) {
       }),
     ],
   });
-  atomicWrite(join(secrets, "wallet.json"), JSON.stringify({ ...loadState(), recipients }, null, 2));
+  saveState({ recipients });
   return { status, recipients };
 }
 
@@ -456,12 +463,63 @@ export async function addLane(laneId = 1, budget = 200000000n) {
   const feePath = join(secrets, `fee-payer-${laneId}.secret`);
   if (!existsSync(feePath)) writeFileSync(feePath, Keypair.random().secret(), { mode: 0o600 });
   await fund(connect(loadState()), Keypair.fromSecret(readFileSync(feePath, "utf8").trim()).publicKey());
-  const hash = keyHash(liveSigner().derive(laneId, 0).publicKey);
+  const { lanes } = loadState();
+  if (lanes && !lanes.includes(laneId)) saveState({ lanes: [...lanes, laneId] });
+  await installLane(laneId, keyHash(liveSigner().derive(laneId, 0).publicKey), budget);
+  // Left from connecting a computer, if that stopped before its lane was added.
+  forgetComputer(laneId);
+  return { added: true, laneId, lane: jsonSafe(await wallet.lane(laneId)) };
+}
+
+async function installLane(laneId, hash, budget) {
   const extra = Buffer.alloc(52);
   extra.writeUInt32BE(laneId, 0);
   hash.copy(extra, 4);
   extra.writeBigUInt64BE(BigInt(budget) >> 64n, 36);
   extra.writeBigUInt64BE(BigInt(budget) & 0xffffffffffffffffn, 44);
   await ownerCall({ fn: "add_lane", domain: "kleidi-lane", extra, args: [u32(laneId), bytes(hash), i128(budget)] });
-  return { added: true, laneId, lane: jsonSafe(await wallet.lane(laneId)) };
+}
+
+// ---------- other computers ----------
+// A connected computer gets a lane of its own, with keys that come from a different seed. It never
+// gets the owner or guardian keys, and this wallet never pays from that lane.
+
+const computerDir = (laneId) => join(secrets, `computer-${laneId}`);
+const computerFiles = (laneId) => ["master.seed", "fee-payer.secret"].map((name) => join(computerDir(laneId), name));
+
+/** Lanes that were given to other computers. */
+export const computers = () => [1, 2, 3, 4, 5, 6, 7].filter((laneId) => existsSync(computerFiles(laneId)[0]));
+
+function forgetComputer(laneId) {
+  for (const path of computerFiles(laneId)) if (existsSync(path)) unlinkSync(path);
+}
+
+export function connectionFile(laneId) {
+  const state = loadState();
+  const [seed, feePayer] = computerFiles(laneId).map((path) => readFileSync(path, "utf8").trim());
+  return {
+    kind: "kleidi-connection",
+    about: "Private. This file can pay from your wallet, within your rules and this lane's daily budget. Use it on one computer, then delete it.",
+    network: state.network,
+    vault: state.vaultAddress,
+    token: state.token,
+    lane: laneId,
+    seed,
+    feePayer,
+  };
+}
+
+export async function connectComputer(budget) {
+  const state = loadState();
+  const taken = (await existingLanes(await client())).map((lane) => lane.laneId);
+  const laneId = [1, 2, 3, 4, 5, 6, 7].find((id) => !taken.includes(id));
+  if (!laneId) throw new Error("a vault can have eight lanes, and this one has them all");
+  // Saved first: this wallet must not use the new lane, even if we stop halfway.
+  saveState({ lanes: (state.lanes ?? taken).filter((id) => id !== laneId) });
+  const signer = new KleidiSigner({ dataDir: computerDir(laneId), token: "unused", networkPassphrase: passphrase(), vaultAddress: state.vaultAddress });
+  const [, feePath] = computerFiles(laneId);
+  if (!existsSync(feePath)) writeFileSync(feePath, Keypair.random().secret(), { mode: 0o600 });
+  await fund(connect(state), Keypair.fromSecret(readFileSync(feePath, "utf8").trim()).publicKey());
+  await installLane(laneId, keyHash(signer.derive(laneId, 0).publicKey), budget);
+  return connectionFile(laneId);
 }

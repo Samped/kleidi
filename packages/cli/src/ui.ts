@@ -84,6 +84,7 @@ function liveBackend(): Backend {
       return null;
     }
   };
+  let recipients: string[] = [];
   return {
     mode: "live",
     about() {
@@ -92,7 +93,7 @@ function liveBackend(): Backend {
         network: saved.network ?? "testnet",
         vault: saved.vaultAddress,
         symbol: symbol(),
-        recipients: saved.recipients ?? [saved.recipient],
+        recipients: saved.recipients ?? (saved.recipient ? [saved.recipient] : recipients),
         pool: saved.poolAddress ?? null,
       };
     },
@@ -114,6 +115,8 @@ function liveBackend(): Backend {
     },
     async chain() {
       const current = await wallet();
+      // A connected computer has no list of its own.
+      if (!state().recipients && !state().recipient) recipients = await current.recipients();
       const { recoveryWaiting } = await import("./chain.ts");
       const [status, lanes, spent, recovering] = await Promise.all([
         current.status(),

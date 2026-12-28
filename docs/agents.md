@@ -2,7 +2,7 @@
 
 `@kleidi/mcp` gives any MCP-capable agent four tools: `wallet_status`, `wallet_check`, `wallet_pay`, and `wallet_receipt`. You can add `wallet_fetch`, which [buys from sites you list](x402.md#let-an-agent-buy-through-mcp). There is no tool to change limits, recover the wallet, or read keys.
 
-First [create a wallet](quickstart.md), or use the pretend one that these examples start with. Then, in the same folder:
+First [create a wallet](quickstart.md), [connect your online wallet](dashboard.md#use-your-online-wallet-on-a-computer), or use the pretend one that these examples start with. Then, in the same folder:
 
 ```bash
 npm install @kleidi/mcp
@@ -14,7 +14,8 @@ The tools never return keys, but `.secrets` is an ordinary folder. **An agent th
 
 - Give the agent only the wallet tools, as the examples below do.
 - If it needs a shell or file access, run it under another system user or in a container that cannot see `.secrets`.
-- Move `owner.seed` and the `guardian*.seed` files to other devices. Payments do not need them. Owner commands such as `set-policy` and `recover` do, so run those where the seeds are.
+- Use an [online wallet](dashboard.md#use-your-online-wallet-on-a-computer). The computer then gets one payment key and never the owner key.
+- Or move `owner.seed` and the `guardian*.seed` files to other devices. Payments do not need them. Owner commands such as `set-policy` and `recover` do, so run those where the seeds are.
 
 The vault's recipient list and limits are enforced on chain. Set them to what you could afford to lose if the agent is tricked.
 

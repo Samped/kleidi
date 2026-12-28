@@ -15,6 +15,9 @@ const HELP = `Setup
       --token <usdc | contract>  token to pay with (default XLM)
       --port <port>              signer port (default 8787)
       --no-start                 do not start the signer
+  kleidi connect <file> [--port <port>]
+                                 use your online wallet on this computer, with the file from
+                                 Integrate in the online dashboard
   kleidi start | stop            run or stop the signer in the background
   kleidi signer                  run the signer in this terminal
   kleidi ui [--demo] [--port <port>] [--no-open]
@@ -96,6 +99,29 @@ Add .secrets to .gitignore. The owner and guardian keys are in that folder too.
 Move them to other devices before the wallet matters to you.`);
 }
 
+async function runConnect(argv: string[]) {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { port: { type: "string" } } });
+  if (!positionals[0]) throw new Error("usage: kleidi connect <file>");
+  if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
+  const { connectWallet } = await import("./connect.ts");
+  const made = await connectWallet(positionals[0], values.port === undefined ? undefined : Number(values.port));
+  const { startSigner } = await import("./process.ts");
+  await startSigner();
+  console.log(`
+This computer can now pay from your online wallet.
+
+  Vault      ${made.vault}
+  Can pay    ${made.recipients.join(", ")}
+  Lane       ${made.lane}, up to ${made.budget} stroops a day
+  Keys       ${made.secrets}
+
+Try a payment of 0.1 XLM:
+  npx kleidi pay ${made.recipients[0]} 1000000
+
+You can delete ${positionals[0]} now. The owner and guardian keys
+stay in your online wallet, so nothing here can change your rules.`);
+}
+
 /** Open a link in the default browser. Failing is fine, because the link is printed as well. */
 function openBrowser(url: string) {
   const { platform, env } = process;
@@ -130,6 +156,8 @@ async function main() {
   switch (cmd) {
     case "init":
       return runInit(args);
+    case "connect":
+      return runConnect(args);
     case "ui":
       return runUi(args);
     case "start":

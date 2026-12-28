@@ -6,6 +6,7 @@ import { Kleidi, xlm } from "@kleidi/sdk";
 import { KleidiSigner, answerSigner } from "@kleidi/signer";
 import { resolveNetwork, tokenAddress } from "@kleidi/shared";
 import { init } from "../../packages/cli/src/init.ts";
+import { computers, connectComputer, connectionFile } from "../../packages/cli/src/ops.mjs";
 import { keysHere, readChange } from "../../packages/cli/src/owner.ts";
 import { paymentRows } from "../../packages/cli/src/payments.ts";
 import wasm from "../../packages/cli/wasm/kleidi_vault.wasm";
@@ -139,6 +140,7 @@ const actions = {
     can: keysHere(FOLDER),
     payments: paymentRows(read(RECORDS, {})).slice(0, 200),
     deliveries: read(DELIVERIES, {}),
+    computers: computers(),
     recoverySaved: files.has(`${FOLDER}/recovery-saved`),
   }),
   check: async (body) => {
@@ -152,6 +154,17 @@ const actions = {
   settle: async () => (await (await wallet()).recoverPending()) ?? { recovered: false },
   fetch: buy,
   change,
+  // Resolves with the file for another computer: a new one, or the one of a lane it already has.
+  connect: async (body) => {
+    if (body.lane) return connectionFile(Number(body.lane));
+    const budget = units(text(body.budget, "daily budget"));
+    if (budget <= 0n) throw new Error("the daily budget must be more than zero");
+    try {
+      return await connectComputer(budget);
+    } finally {
+      loaded = undefined;
+    }
+  },
 };
 
 export async function run(name, body = {}, now) {

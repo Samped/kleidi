@@ -22,7 +22,7 @@ const HINTS: Partial<Record<KleidiErrorCode, string>> = {
   RECIPIENT_NOT_ALLOWED: "Ask the owner to add the recipient with `kleidi set-policy`.",
   FROZEN: "The owner can run `kleidi unfreeze` once it is safe.",
   PENDING: "Do not pay again with a new requestId. Wait, run `kleidi recover-pending`, then retry.",
-  BAD_KEY: "The signer does not match the vault. Check that it uses the same .secrets folder.",
+  BAD_KEY: "The signer does not match the vault. Check that it uses the same .secrets folder. If the owner replaced the keys, connect this computer again.",
   ALREADY_PAID: "Read the result with receipt(requestId). Use a new requestId for a new payment.",
   INSUFFICIENT_BALANCE: "Send more funds to the vault address.",
   NOT_SET_UP: "Run `npx kleidi init` in this folder, or set KLEIDI_HOME.",

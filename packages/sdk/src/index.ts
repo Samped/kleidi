@@ -40,7 +40,10 @@ export type KleidiConfig = {
   feePayerSecret: string;
   /** Fee accounts for other lanes. Lanes that share one cannot pay at the same time. */
   laneFeePayerSecrets?: Record<number, string>;
+  /** Who may be paid. Read from the vault if this is left out. */
   recipients?: string[];
+  /** Lanes this wallet has the keys for. All of them if this is left out. */
+  lanes?: number[];
   passportAgentId?: string;
   poolAddress?: string;
   /** Fixed pool deposit in stroops. */
@@ -142,7 +145,8 @@ export class Kleidi {
       signerToken: secret("signer.token"),
       feePayerSecret: secret("fee-payer.secret"),
       laneFeePayerSecrets,
-      recipients: state.recipients ?? [state.recipient],
+      recipients: state.recipients ?? (state.recipient ? [state.recipient] : undefined),
+      lanes: state.lanes,
       passportAgentId: state.passportAgentId ?? "demo-approved",
       poolAddress: state.poolAddress,
       poolDenomination: state.poolDenomination,
@@ -165,6 +169,7 @@ export class Kleidi {
     if (this.laneIds.length) return this.laneIds;
     const found = await Promise.all(
       Array.from({ length: MAX_LANES }, async (_, laneId) => {
+        if (this.cfg.lanes && !this.cfg.lanes.includes(laneId)) return -1;
         try {
           await this.lane(laneId);
           return laneId;
@@ -423,13 +428,24 @@ export class Kleidi {
     }
   }
 
+  /** Everyone the vault may pay now, read from Stellar. */
+  async recipients(): Promise<string[]> {
+    const { entries } = await this.server.getLedgerEntries(new Contract(this.cfg.vaultAddress).getFootprint());
+    const data = entries[0]?.val;
+    if (data?.type !== "contractData" || data.contractData.val.type !== "scvContractInstance") {
+      throw new KleidiError("UNKNOWN", "the vault could not be read from Stellar");
+    }
+    const saved = data.contractData.val.instance.storage?.find((item) => [scValToNative(item.key)].flat()[0] === "Recipients");
+    return saved ? scValToNative(saved.val) : [];
+  }
+
   async check(opts: { to: string; amount: bigint; laneId?: number }) {
     const status = await this.status();
     if (status.frozen) throw new KleidiError("FROZEN", "vault is frozen");
     if (opts.amount <= 0n || opts.amount > BigInt(status.max_payment)) {
       throw new KleidiError("LIMIT_EXCEEDED", `amount must be from 1 to ${status.max_payment}`);
     }
-    if (this.cfg.recipients && !this.cfg.recipients.includes(opts.to)) {
+    if (!(this.cfg.recipients ?? (await this.recipients())).includes(opts.to)) {
       throw new KleidiError("RECIPIENT_NOT_ALLOWED", `${opts.to} is not on the vault allow list`);
     }
     if (opts.amount > BigInt(status.balance)) {

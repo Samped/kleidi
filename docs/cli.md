@@ -13,6 +13,7 @@ Amounts are in stroops, except the options of `init`. 10,000,000 stroops is 1 XL
 | Command | What it does |
 | --- | --- |
 | `init` | Makes keys, deploys and funds a vault, and starts the signer. If it stops halfway, run it again |
+| `connect <file>` | Uses your [online wallet](dashboard.md#use-your-online-wallet-on-a-computer) on this computer, and starts the signer. Option: `--port` |
 | `start` | Runs the signer in the background |
 | `stop` | Stops it |
 | `signer` | Runs the signer in this terminal, so you can see its log |
