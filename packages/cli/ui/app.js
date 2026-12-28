@@ -1,22 +1,12 @@
 // The Kleidi dashboard. No framework and no build step: this file is what runs.
 // Text from the wallet, sellers and the network only ever goes in as text, never as HTML.
 
+import { changeLines, controlsView } from "./controls.js";
 import { keySvg, miniKey } from "./key.js";
+import { ago, busy, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "./shared.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
-
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue;
-    if (name.startsWith("on")) el.addEventListener(name.slice(2), value);
-    else if (name === "value") el.value = value;
-    else el.setAttribute(name, value === true ? "" : value);
-  }
-  el.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
-  return el;
-}
 
 // ---------- access ----------
 
@@ -61,52 +51,8 @@ let lastError;
 
 const units = () => wallet.symbol ?? "units";
 
-function amount(raw) {
-  const value = BigInt(raw);
-  if (!wallet.symbol) return value.toString();
-  const whole = (value / 10_000_000n).toString().replace(/\B(?=(\d{3})+$)/g, ",");
-  const part = (value % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "");
-  return part ? `${whole}.${part.padEnd(2, "0")}` : whole;
-}
-
-/** What someone typed, in the smallest unit, or null if it is not an amount. */
-function parse(text) {
-  const match = (wallet.symbol ? /^(\d+)(?:\.(\d{1,7}))?$/ : /^(\d+)$/).exec(text.trim());
-  if (!match) return null;
-  if (!wallet.symbol) return BigInt(match[1]);
-  return BigInt(match[1]) * 10_000_000n + BigInt((match[2] ?? "").padEnd(7, "0"));
-}
-
-const plain = (raw) => amount(raw).replaceAll(",", "");
-const short = (text) => (/^[GC][A-Z2-7]{55}$/.test(text) ? `${text.slice(0, 5)}…${text.slice(-5)}` : text);
-const isAddress = (text) => (wallet.mode === "demo" ? /^[a-z0-9-]{1,40}$/ : /^[GC][A-Z2-7]{55}$/).test(text);
-
-function ago(time) {
-  if (!time) return "Earlier";
-  const minutes = Math.floor((Date.now() - time) / 60_000);
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
-  return new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
-
-let toastTimer;
-function toast(text) {
-  $("toast").textContent = text;
-  $("toast").classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 1800);
-}
-
-async function copy(text, name) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(`${name} copied`);
-  } catch {
-    toast("Could not copy. Select the text instead");
-  }
-}
-
+const amount = (raw) => formatAmount(raw, wallet.symbol);
+const parse = (text) => parseAmount(text, wallet.symbol);
 const copyButton = (label, text, name, cls = "btn") =>
   h("button", { type: "button", class: cls, onclick: () => copy(typeof text === "function" ? text() : text, name) }, label);
 
@@ -146,6 +92,10 @@ function walletView() {
   const meter = h("div", { class: "meter" }, fill);
   const spent = h("p", {}, "Reading the vault from Stellar");
   const vaultRow = h("div", { class: "vault" });
+  const online = h("button", { type: "button", class: "btn", onclick: () => busy(online, "Opening", async () => {
+    const { url } = await api("link", {});
+    location.href = url;
+  }) }, "Link to my online account");
   const keyArt = keySvg("", "The one-time key that signs the next payment");
   const keyText = h("p");
   const hero = h(
@@ -189,7 +139,7 @@ function walletView() {
     if (vaultShown !== wallet.vault) {
       vaultShown = wallet.vault;
       vaultRow.replaceChildren(...(wallet.vault
-        ? [h("span", { class: "mono" }, short(wallet.vault)), copyButton("Copy address", wallet.vault, "Vault address", "btn")]
+        ? [h("span", { class: "mono" }, short(wallet.vault)), copyButton("Copy address", wallet.vault, "Vault address", "btn"), online]
         : []));
     }
     if (chain) {
@@ -248,13 +198,6 @@ function paymentRow(pay, isNew) {
 }
 
 // ---------- try it ----------
-
-const newId = () => `try-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-
-function field(label, hint, props) {
-  const input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", ...props });
-  return { input, el: h("label", { for: props.id }, label, input, hint && h("span", {}, hint)) };
-}
 
 function tryView() {
   const demo = wallet.mode === "demo";
@@ -397,99 +340,42 @@ function connectView() {
 // ---------- rules ----------
 
 function rulesView() {
-  const demo = wallet.mode === "demo";
-  const { cli } = wallet.setup;
-  const max = field(`Most in one payment, in ${units()}`, null, { id: "rule-max", inputmode: "decimal" });
-  const daily = field(`Most in 24 hours, in ${units()}`, null, { id: "rule-daily", inputmode: "decimal" });
-  const list = h("div", { class: "rules" });
-  const problem = h("p", { class: "warn", role: "alert" });
-  const command = code("Terminal", "");
-  command.classList.add("full");
-  let addresses = [...new Set([...wallet.recipients, ...(wallet.pool ? [wallet.pool] : [])])];
-  let filled = false;
-  const drawList = () => list.replaceChildren(...addresses.map((address, i) => {
-    const input = h("input", { class: "mono", "aria-label": `Approved address ${i + 1}`, value: address, spellcheck: "false", autocomplete: "off",
-      oninput: () => { addresses[i] = input.value.trim(); draw(); } });
-    return h("div", { class: "addr" }, input, h("button", { type: "button", class: "btn", "aria-label": `Remove address ${i + 1}`, onclick: () => { addresses.splice(i, 1); drawList(); draw(); } }, "Remove"));
-  }));
-  function draw() {
-    const top = parse(max.input.value);
-    const day = parse(daily.input.value);
-    max.input.setAttribute("aria-invalid", String(filled && !top));
-    daily.input.setAttribute("aria-invalid", String(filled && !day));
-    [...list.querySelectorAll("input")].forEach((input) => input.setAttribute("aria-invalid", String(!isAddress(input.value.trim()))));
-    const wrong = !filled ? "" : !top || !day ? "Enter both limits as amounts above zero."
-      : top > day ? "One payment cannot be larger than the 24 hour limit."
-      : !addresses.length ? "Keep at least one approved address."
-      : addresses.some((address) => !isAddress(address)) ? "An address is not valid. Stellar addresses have 56 characters and start with G or C."
-      : "";
-    problem.textContent = wrong;
-    command.hidden = !filled || !!wrong;
-    if (!command.hidden) command.set(`${cli} set-policy ${top} ${day} ${[...new Set(addresses)].join(" ")}`);
+  if (wallet.mode === "demo") return demoRules();
+  // The rules come from Stellar, so there is nothing to show until they have been read.
+  if (!chain) {
+    const el = h("p", { class: "loading" }, "Reading your rules from Stellar");
+    return { el, update: () => chain && (delete views.rules, (shown = undefined), render()) };
   }
-  const fill = () => {
-    if (filled || !chain) return;
-    max.input.value = plain(chain.maxPayment);
-    daily.input.value = plain(chain.dailyLimit);
-    filled = true;
-    draw();
-  };
+  return controlsView({
+    state: () => chain && { ...chain, symbol: wallet.symbol, recipients: wallet.recipients, pool: wallet.pool },
+    can: () => wallet.can,
+    change: async (action, body) => {
+      const done = await api("change", { action, ...body });
+      await refresh(true);
+      return done?.readyAt ? `Started. Press “Replace the keys” again after ${new Date(done.readyAt).toLocaleString()} to finish.` : "Done. The vault now follows this.";
+    },
+  });
+}
+
+function demoRules() {
   const freeze = h("button", { type: "button", class: "btn", onclick: () => busy(freeze, "Working", async () => {
     await api("demo-freeze", { frozen: !chain.frozen });
     await refresh(true);
   }) });
-  const actions = [
-    ["Stop all payments now", "Use this if you think an agent or key is compromised.", "freeze"],
-    ["Allow payments again", "Only after you know it is safe.", "unfreeze"],
-    ["Replace every key", "Two of the three guardians sign. Use it when the signer’s keys may have leaked.", "recover"],
-    ["Add another lane", "Lets one more payment run at the same time.", `add-lane ${nextLane()}`],
-  ];
-  const form = h("form", { onsubmit: (event) => event.preventDefault() }, max.el, daily.el,
-    h("div", { class: "rules" }, h("h3", {}, "Approved addresses"), list,
-      h("div", {}, h("button", { type: "button", class: "btn", onclick: () => { addresses.push(""); drawList(); draw(); list.querySelector(".addr:last-child input").focus(); } }, "Add an address"))));
-  form.addEventListener("input", draw);
-  drawList();
-  draw();
-  fill();
+  const facts = h("div");
   const el = h("div", { class: "band" }, h("div", { class: "wrap" },
     h("div", { class: "intro" }, h("h1", {}, "The rules your agent can’t break"),
-      h("p", {}, "The vault on Stellar enforces these on every payment. Only the owner key can change them, so this page writes the command and you run it.")),
-    h("div", { class: "work" }, form,
-      h("div", { class: "rules" }, h("h2", {}, "Run this to apply"), problem, command,
-        demo ? h("p", {}, "This is a demo wallet, so the command is only an example. Real addresses start with G or C.") : h("p", { class: "soft" }, `The new list replaces the old one. ${wallet.pool ? "It includes your private pool, so deposits keep working." : ""}`),
-        demo && h("div", { class: "owner" }, h("h2", {}, "Try freezing the demo"), h("p", {}, "Then make a payment and see what your agent would see."), h("div", {}, freeze)),
-        !demo && h("div", { class: "owner" }, h("h2", {}, "Owner actions"), h("ul", { class: "cmds" }, actions.map(([title, text, cmd]) =>
-          h("li", {}, h("div", {}, h("h3", {}, title), h("p", { class: "soft" }, text), h("code", {}, `${cli} ${cmd}`)), copyButton("Copy", `${cli} ${cmd}`, "Command")))))))));
+      h("p", { class: "soft" }, "The vault enforces these on every payment. Create your own wallet to change them here.")),
+    h("div", { class: "work" }, facts, h("div", { class: "rules" }, h("h2", {}, "Try freezing the demo"), h("p", {}, "Then make a payment and see what your agent would see."), h("div", {}, freeze)))));
   const update = () => {
-    fill();
     freeze.textContent = chain?.frozen ? "Unfreeze" : "Freeze the wallet";
+    if (chain) facts.replaceChildren(changeLines([["Most in one payment", `${amount(chain.maxPayment)} ${units()}`], ["Most in 24 hours", `${amount(chain.dailyLimit)} ${units()}`], ["Can pay", wallet.recipients.join(", ")]]));
   };
   update();
   return { el, update };
 }
 
-function nextLane() {
-  const used = new Set((chain?.lanes ?? [{ laneId: 0 }]).map((lane) => lane.laneId));
-  return [1, 2, 3, 4, 5, 6, 7].find((id) => !used.has(id)) ?? 7;
-}
-
 // ---------- page ----------
-
-async function busy(button, label, task, onError) {
-  const before = button.textContent;
-  button.disabled = true;
-  button.textContent = label;
-  try {
-    await task();
-  } catch (err) {
-    const known = err?.message ? err : { code: "UNKNOWN", message: String(err) };
-    if (onError) onError(known);
-    else toast(known.message);
-  } finally {
-    button.disabled = false;
-    if (button.textContent === label) button.textContent = before;
-  }
-}
 
 let createError;
 async function createWallet(event) {
@@ -508,6 +394,23 @@ async function createWallet(event) {
   }
 }
 
+/** The website asked for something that needs a person to say yes. */
+function approval(ask) {
+  const problem = h("p", { class: "warn", role: "alert" });
+  const answer = (button, approve, label) => busy(button, label, async () => {
+    const done = await api("answer", { id: ask.id, approve });
+    if (done.state === "failed") throw done.error;
+    toast(approve ? "Done. You can go back to the website" : "Refused. Nothing was changed");
+    await refresh(true);
+  }, (err) => { problem.textContent = `${err.message} ${err.hint ?? ""}`; });
+  const yes = h("button", { type: "button", class: "btn main", onclick: () => { no.disabled = true; answer(yes, true, "Working"); } }, "Approve");
+  const no = h("button", { type: "button", class: "btn", onclick: () => { yes.disabled = true; answer(no, false, "Refusing"); } }, "Refuse");
+  return h("section", { class: "approve", "aria-label": "Approve a change" }, h("div", { class: "wrap" },
+    h("h2", {}, `${ask.title}?`),
+    h("p", { class: "soft" }, `Asked for by ${new URL(wallet.web.site).host}. If this wasn’t you, refuse it.`),
+    changeLines(ask.lines), problem, h("div", { class: "row" }, yes, no)));
+}
+
 let noticesShown;
 function notices() {
   const list = [];
@@ -521,6 +424,7 @@ function notices() {
         wallet.setup.canCreate && h("button", { type: "button", class: "btn main", onclick: createWallet }, createError ? "Try again" : "Create my wallet")));
       if (createError) list.push(h("div", { class: "notice bad" }, h("p", {}, `The wallet is not finished. ${createError.message} Trying again carries on from there.`)));
     }
+    if (wallet.ask?.state === "waiting") list.unshift(approval(wallet.ask));
     if (!wallet.signerOnline) {
       const start = h("button", { type: "button", class: "btn", onclick: () => busy(start, "Starting", async () => { await api("signer", {}); await refresh(true); }) }, "Start the signer");
       list.push(h("div", { class: "notice" }, h("p", {}, "The signer is off, so nothing can be paid. It is the program that holds your payment keys."), start));
@@ -530,6 +434,7 @@ function notices() {
   const text = list.map((item) => item.textContent).join("|");
   // Leave a working button alone while nothing has changed.
   if (text.replace("Starting", "Start the signer") === noticesShown) return;
+  if (document.querySelector(".approve .btn:disabled") && wallet?.ask?.state === "working") return;
   noticesShown = text;
   $("notices").replaceChildren(...list);
 }

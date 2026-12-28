@@ -1,8 +1,19 @@
+.account a{color:var(--soft);text-decoration:none;padding:10px 0}.account a:hover{color:var(--ink)}
+.account select{background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:var(--round);min-height:36px;padding:0 8px;font:13px var(--mono);max-width:170px}
+.card{max-width:460px;display:grid;gap:18px;padding-block:clamp(16px,6vh,72px)}
+.card form{gap:16px}.card form>.btn{justify-self:start;min-height:44px;padding:0 22px}
+.code-input{font-size:22px;letter-spacing:.2em}
+.test{border:1px dashed var(--edge);border-radius:var(--round);padding:10px 14px;font-size:14.5px}.test:empty{display:none}
+.mine li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
+.mine li:last-child{border-bottom:1px solid var(--line)}.mine input{width:180px;min-height:40px;font-size:15px}
+.head a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.row a.btn{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.help{align-self:start}.flush{padding-top:0}
 .account{margin-left:auto;display:flex;align-items:center;gap:6px 14px;font:13px var(--mono);color:var(--soft)}
 .login{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px 80px;align-items:start}
 .login h1+p{margin:14px 0 28px;color:var(--soft);max-width:52ch}
 .login form{gap:14px}
-.login .btn.main{justify-self:start;min-height:44px;padding:0 24px}
+.login form .btn.main{justify-self:start;min-height:44px;padding:0 24px}
 .login .safe{margin-top:22px;font-size:14.5px;color:var(--soft);max-width:56ch}
 .recent{margin-top:32px}
 .recent h2{font-size:15px;margin-bottom:8px}
@@ -42,6 +53,7 @@ a.pay:hover b{text-decoration:underline}
 .note{margin-top:18px;font-size:14.5px;color:var(--soft);max-width:70ch}
 @media(max-width:900px){.login{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){
+  .mine li{grid-template-columns:minmax(0,1fr)}.who-am-i{display:none}.account{gap:6px 10px}.account select{max-width:120px}
   .stats{grid-template-columns:minmax(0,1fr)}.stats div+div{border-left:0;border-top:1px solid var(--line)}
   .facts div{grid-template-columns:minmax(0,1fr)}
   .receipt .sum{grid-template-columns:minmax(0,1fr);padding:22px 20px}.receipt .facts{padding:0 20px 8px}

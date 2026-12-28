@@ -1,7 +1,7 @@
 /**
  * The dashboard: a page on this computer that shows the wallet and can make payments.
- * It can create a wallet where there is none. After that it can do what an agent can do, and no
- * more: owner actions stay on the command line.
+ * It can create a wallet, pay, and run owner actions with the keys on this computer. The Kleidi
+ * website can connect too, but anything beyond a normal payment needs a click on this page first.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { Asset } from "@stellar/stellar-sdk";
 import { Kleidi, LocalKleidi, LocalNetwork, xlm } from "@kleidi/sdk";
 import { requirePayment } from "@kleidi/seller";
+import { keysHere, readChange, type Change } from "./owner.ts";
+import { SITE, addLink, knownLink, linkCount, removeLinks } from "./weblink.ts";
 import { dataDir, projectRoot, readJson, resolveNetwork, tokenAddress } from "@kleidi/shared";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -23,14 +25,20 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 /** Fixed list, so a request can never name another file. */
-const PAGES = ["index.html", "app.css", "app.js", "key.js", "icon.svg", "logo.svg", "fonts/geist.woff2", "fonts/geist-mono.woff2"];
+const PAGES = ["index.html", "app.css", "app.js", "controls.js", "shared.js", "key.js", "icon.svg", "logo.svg", "fonts/geist.woff2", "fonts/geist-mono.woff2"];
 const MAX_BODY = 64 * 1024;
 const MAX_REPLY = 100_000;
 const CHAIN_CACHE_MS = 5000;
+/** How long a request from the website waits for a click here. */
+const ASK_MS = 5 * 60_000;
+/** What the website may do without a click here: look, stop things, and pay within the rules. */
+const FROM_WEB = new Set(["GET /api/wallet", "POST /api/check", "POST /api/pay", "POST /api/settle", "POST /api/signer", "POST /api/ask", "POST /api/asked", "POST /api/unlink"]);
 
 type Lane = { laneId: number; step: number; keyHash: string; budget: string; spentToday: string };
 type Chain = {
   frozen: boolean;
+  /** A recovery is waiting to replace the payment keys. */
+  recovering: boolean;
   balance: string;
   maxPayment: string;
   dailyLimit: string;
@@ -61,6 +69,8 @@ type Backend = {
   units(amount: string): bigint;
   settle?(): Promise<unknown>;
   setFrozen?(frozen: boolean): void;
+  /** Read the wallet files again after an owner action changed them. */
+  reload?(): void;
 };
 
 function secretsPath() {
@@ -150,13 +160,16 @@ function liveBackend(): Backend {
     },
     async chain() {
       const current = await wallet();
-      const [status, lanes, spent] = await Promise.all([
+      const { recoveryWaiting } = await import("./chain.ts");
+      const [status, lanes, spent, recovering] = await Promise.all([
         current.status(),
         current.lanes(),
         current.spentLastDay(),
+        recoveryWaiting(state()),
       ]);
       return {
         frozen: status.frozen,
+        recovering,
         balance: String(status.balance),
         maxPayment: String(status.max_payment),
         dailyLimit: String(status.daily_limit),
@@ -167,6 +180,7 @@ function liveBackend(): Backend {
     wallet,
     units: (amount) => (symbol() ? xlm(amount) : BigInt(amount)),
     settle: async () => (await wallet()).recoverPending(),
+    reload: () => (loaded = undefined),
   };
 }
 
@@ -219,6 +233,7 @@ async function demoBackend(network: LocalNetwork): Promise<Backend> {
       const step = Number(status.lane0_step);
       return {
         frozen,
+        recovering: false,
         balance: status.balance,
         maxPayment: status.max_payment.toString(),
         dailyLimit: status.daily_limit.toString(),
@@ -314,7 +329,7 @@ function text(value: unknown, name: string): string {
   return value.trim();
 }
 
-export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
+export async function startUi(opts: { port?: number; demo?: boolean; open?: (url: string) => void } = {}) {
   const token = randomBytes(24).toString("hex");
   const demoNetwork = new LocalNetwork();
   const demo = await demoBackend(demoNetwork);
@@ -323,6 +338,11 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
   let creating: string | undefined;
   /** One-time tickets that open the page, so the real key never appears in a command. */
   const tickets = new Map<string, number>();
+  type Ask = Omit<Change, "run"> & { id: string; at: number; state: "waiting" | "working" | "done" | "refused" | "failed"; run: Change["run"]; result?: unknown; error?: unknown };
+  /** The latest request from the website. There is only one at a time. */
+  let ask: Ask | undefined;
+  /** Owner actions run one by one, because each uses the vault's next number. */
+  let changing = false;
   let cache: { from: Backend; at: number; chain: Promise<Chain> } | undefined;
 
   const backend = () => {
@@ -343,6 +363,59 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
     return cache.chain;
   };
 
+  const buy = async (body: any) => {
+    const current = backend();
+    const url = new URL(text(body.url, "URL"));
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error("the URL must start with http or https");
+    const requestId = text(body.requestId, "requestId");
+    const res = await (await current.wallet()).fetch(url.href, {
+      maxPrice: current.units(text(body.maxPrice, "maximum price")),
+      requestId,
+    });
+    const reply = await res.text();
+    const paid = current.payments().find((row) => row.requestId === requestId);
+    return {
+      requestId,
+      status: res.status,
+      contentType: res.headers.get("content-type"),
+      body: reply.slice(0, MAX_REPLY),
+      truncated: reply.length > MAX_REPLY,
+      txHash: paid?.txHash,
+      amount: paid?.amount,
+    };
+  };
+
+  const describe = (body: any) => {
+    const current = backend();
+    if (current.mode === "demo") throw new Error("this is a demo wallet; create your own first");
+    const { symbol, recipients, pool } = current.about() as { symbol: string | null; recipients: string[]; pool: string | null };
+    return readChange(body.action, body, {
+      units: current.units,
+      show: (units) => `${symbol ? Number(units) / 1e7 : units} ${symbol ?? "units"}`,
+      now: async () => {
+        const now = await chain(true);
+        return { ...now, recipients: [...new Set([...recipients, ...(pool ? [pool] : [])])], pool, lanes: now.lanes.map((lane) => lane.laneId) };
+      },
+      fetch: buy,
+    });
+  };
+  const apply = async (change: Pick<Change, "run">) => {
+    if (changing) throw new Error("another change is still running; wait for it to finish");
+    changing = true;
+    try {
+      return await change.run();
+    } finally {
+      changing = false;
+      live?.reload?.();
+      cache = undefined;
+    }
+  };
+  const currentAsk = () => {
+    if (ask?.state === "waiting" && Date.now() - ask.at > ASK_MS) ask.state = "refused";
+    return ask;
+  };
+  const aboutAsk = (item = currentAsk()) => item && { id: item.id, title: item.title, lines: item.lines, state: item.state, error: item.error, result: item.result };
+
   const actions: Record<string, (body: any) => Promise<unknown>> = {
     "GET /api/wallet": async () => {
       const current = backend();
@@ -351,6 +424,9 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
         ...current.about(),
         signerOnline: await current.signerOnline(),
         payments: current.payments().slice(0, 200),
+        can: current.mode === "demo" ? { owner: false, guardians: false } : keysHere(secretsPath()),
+        ask: aboutAsk(),
+        web: { site: SITE.href, links: walletReady() ? linkCount(secretsPath()) : 0 },
         setup: { ...setup(), creating, canCreate: !opts.demo && !creating && !walletReady() },
       };
     },
@@ -373,27 +449,7 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
       });
       return { requestId: paid.requestId, txHash: paid.hash, laneId: paid.laneId, step: paid.stepBefore };
     },
-    "POST /api/fetch": async (body) => {
-      const current = backend();
-      const url = new URL(text(body.url, "URL"));
-      if (!["http:", "https:"].includes(url.protocol)) throw new Error("the URL must start with http or https");
-      const requestId = text(body.requestId, "requestId");
-      const res = await (await current.wallet()).fetch(url.href, {
-        maxPrice: current.units(text(body.maxPrice, "maximum price")),
-        requestId,
-      });
-      const reply = await res.text();
-      const paid = current.payments().find((row) => row.requestId === requestId);
-      return {
-        requestId,
-        status: res.status,
-        contentType: res.headers.get("content-type"),
-        body: reply.slice(0, MAX_REPLY),
-        truncated: reply.length > MAX_REPLY,
-        txHash: paid?.txHash,
-        amount: paid?.amount,
-      };
-    },
+    "POST /api/fetch": buy,
     "POST /api/settle": async () => (await backend().settle?.()) ?? { recovered: false },
     "POST /api/create": async () => {
       if (opts.demo) throw new Error("start the dashboard without --demo to create a wallet");
@@ -420,15 +476,63 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
       }
       return { ok: true };
     },
-    "POST /api/signer": async () => {
+    /** Run an owner action straight away. Only for this page. */
+    "POST /api/change": async (body) => apply(await describe(body)),
+    /** The website asks for an owner action. Nothing happens until someone approves it here. */
+    "POST /api/ask": async (body) => {
+      if (body.action === "freeze") {
+        // Stopping payments is always safe, and may be urgent.
+        await apply(await describe(body));
+        return { state: "done" };
+      }
+      const change = await describe(body);
+      if (["waiting", "working"].includes(currentAsk()?.state ?? "")) throw new Error("another request is still open on your computer");
+      ask = { ...change, id: randomBytes(12).toString("hex"), at: Date.now(), state: "waiting" };
+      opts.open?.(ticketUrl());
+      return aboutAsk();
+    },
+    "POST /api/asked": async (body) => {
+      const item = currentAsk();
+      if (!item || item.id !== body.id) throw new Error("that request is no longer open");
+      if (body.cancel === true && item.state === "waiting") item.state = "refused";
+      return aboutAsk(item);
+    },
+    /** The click on this page. */
+    "POST /api/answer": async (body) => {
+      const item = currentAsk();
+      if (!item || item.id !== body.id || item.state !== "waiting") throw new Error("that request is no longer open");
+      if (body.approve !== true) {
+        item.state = "refused";
+        return aboutAsk(item);
+      }
+      item.state = "working";
+      try {
+        item.result = await apply(item);
+        item.state = "done";
+      } catch (err) {
+        item.state = "failed";
+        item.error = failure(err).error;
+      }
+      return aboutAsk(item);
+    },
+    "POST /api/link": async () => {
+      if (backend().mode === "demo") throw new Error("create a wallet first");
+      return { url: addLink(secretsPath(), (server.address() as { port: number }).port) };
+    },
+    "POST /api/unlink": async (body) => {
+      removeLinks(secretsPath(), body.webKey);
+      return { ok: true };
+    },
+    "POST /api/signer": async (body) => {
       if (backend().mode === "demo") return { running: true };
-      const { startSigner } = await import("./process.ts");
+      const { startSigner, stopSigner } = await import("./process.ts");
+      if (body.stop === true) return stopSigner();
       await startSigner();
       return { running: true };
     },
     "POST /api/demo-freeze": async (body) => {
       const current = backend();
-      if (!current.setFrozen) throw new Error("only the owner can freeze a real vault, from the command line");
+      if (!current.setFrozen) throw new Error("only the owner can freeze a real vault");
       current.setFrozen(body.frozen === true);
       return { ok: true };
     },
@@ -466,6 +570,36 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
         return send(res, 200, { key: token });
       }
       if (path.startsWith("/api/")) {
+        const webKey = req.headers["x-kleidi-web"];
+        const asksToConnect = req.method === "OPTIONS" && req.headers.origin === SITE.origin;
+        if (webKey !== undefined || asksToConnect) {
+          // Other websites get no permission to read the answer, and their requests are refused.
+          if (req.headers.origin !== SITE.origin) return send(res, 403, { error: { code: "FORBIDDEN", message: "this website cannot connect" } });
+          res.setHeader("access-control-allow-origin", SITE.origin);
+          res.setHeader("vary", "origin");
+          if (asksToConnect) {
+            res.writeHead(204, {
+              "access-control-allow-methods": "GET, POST",
+              "access-control-allow-headers": "content-type, x-kleidi-web",
+              "access-control-allow-private-network": "true",
+              "access-control-max-age": "600",
+            });
+            return res.end();
+          }
+          if (backend().mode === "demo" || !knownLink(secretsPath(), webKey)) {
+            return send(res, 401, { error: { code: "NOT_CONNECTED", message: "connect this website again from your dashboard" } });
+          }
+          const name = `${req.method} ${path}`;
+          if (!FROM_WEB.has(name)) return send(res, 403, { error: { code: "FORBIDDEN", message: "this must be done on your computer" } });
+          try {
+            const result: any = await actions[name]!(req.method === "POST" ? { ...(await readBody(req)), webKey } : {});
+            // Folder names and commands are nobody else's business.
+            if (name === "GET /api/wallet") delete result.setup;
+            return send(res, 200, result);
+          } catch (err) {
+            return send(res, 400, failure(err));
+          }
+        }
         const given = Buffer.from(String(req.headers["x-kleidi-ui"] ?? ""));
         const expected = Buffer.from(token);
         if (given.length !== expected.length || !timingSafeEqual(given, expected)) {

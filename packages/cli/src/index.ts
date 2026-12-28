@@ -114,7 +114,7 @@ async function runUi(argv: string[]) {
   });
   if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
   const { startUi } = await import("./ui.ts");
-  const ui = await startUi({ port: values.port === undefined ? undefined : Number(values.port), demo: values.demo });
+  const ui = await startUi({ port: values.port === undefined ? undefined : Number(values.port), demo: values.demo, open: values["no-open"] ? undefined : openBrowser });
   console.log(`Kleidi dashboard${ui.demo ? " (demo wallet, no real payments)" : ""}
 
   ${ui.url}

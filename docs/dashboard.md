@@ -21,7 +21,7 @@ No wallet yet? The dashboard starts with a demo wallet, so you can look around w
 
 The link contains a key that lasts until you stop the dashboard. Whoever has it, and can reach your computer, can pay approved addresses within your limits.
 
-The dashboard cannot change rules, freeze the vault, or recover keys. Those need the owner or guardian keys, so it shows the command and you run it yourself.
+Keep the link in the terminal private. Whoever has it can pay, and can change the rules if the owner key is on this computer.
 
 It answers only on your own computer and loads nothing from other sites.
 
@@ -35,12 +35,30 @@ It answers only on your own computer and loads nothing from other sites.
 
 Payments made before the signer recorded times show "Earlier". Restart an older signer to get times for new ones.
 
-## See your wallet from any browser
+## Change the rules
 
-The [web app](https://samped.github.io/kleidi/app/) shows your balance, payments, receipts, keys, and limits without the command line. Click **Copy address** in the dashboard, then log in to the web app with that address.
+Open **Rules** to change limits and approved addresses, freeze or unfreeze the wallet, add a lane, or replace every payment key. The dashboard signs with the owner and guardian keys in `.secrets`. If you moved those keys to another device, which is safer, the buttons that need them are off. Use the [command line](cli.md) there instead.
 
-It can only look. It has no server and no keys, so it cannot pay or change anything, and it never asks for a key. Your browser reads the vault straight from Stellar.
+## Your online account
 
-- **There is no password.** Everything it shows is already public on Stellar, so anyone who has your vault address can see it too.
-- **It shows about a week of payments,** because that is how long Stellar's public server keeps them. Your browser remembers the ones it has seen until you log out.
-- **Request IDs are missing.** They are kept only on your computer, in the dashboard.
+The [web app](https://samped.github.io/kleidi/app/) does the same from the Kleidi website. Log in with your email and the code it sends you, then link your vaults.
+
+To link this computer, click **Link to my online account** in the dashboard. You can also link a vault by its address, to watch it from any device.
+
+| | Linked by address | Linked from your computer |
+| --- | --- | --- |
+| Balance, payments, receipts, keys, and rules | Yes | Yes |
+| Pay, and buy from an API | | Yes |
+| Change rules, freeze, add lanes, replace keys | | Yes |
+
+**Your keys never leave your computer.** The website sends each request to the Kleidi program there, so `npx kleidi ui` must be running.
+
+- **Payments within your rules, and freezing,** work straight away.
+- **Everything else needs your approval.** Kleidi opens a page on your computer that shows exactly what will change. Click **Approve** or **Refuse**.
+
+Good to know:
+
+- Your browser may ask if the website can reach apps on this computer. Allow it.
+- Safari does not allow this connection. Use Chrome, Edge, or Firefox.
+- The website shows about a week of payments, because that is how long Stellar's public server keeps them. Your browser remembers the ones it has seen until you log out.
+- Everything on a vault is public on Stellar, so anyone who has its address can see it.

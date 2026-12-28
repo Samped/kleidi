@@ -1,4 +1,4 @@
-import { Address, BASE_FEE, Keypair, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, BASE_FEE, Contract, Keypair, TransactionBuilder, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { openRpc } from "@kleidi/encoding";
 import { resolveNetwork, type NetworkOptions } from "@kleidi/shared";
 import { mapContractError } from "@kleidi/sdk";
@@ -72,3 +72,13 @@ async function askFaucet({ network, server }: ReturnType<typeof connect>, addres
 }
 
 export const address = (value: string) => Address.fromString(value).toScVal();
+
+/** Whether guardians have started to replace the vault's payment keys. */
+export async function recoveryWaiting(state: NetworkOptions & { vaultAddress: string }): Promise<boolean> {
+  const { server } = connect(state);
+  const { entries } = await server.getLedgerEntries(new Contract(state.vaultAddress).getFootprint());
+  const data = entries[0]?.val;
+  if (data?.type !== "contractData" || data.contractData.val.type !== "scvContractInstance") return false;
+  const storage = data.contractData.val.instance.storage ?? [];
+  return storage.some((item) => [scValToNative(item.key)].flat()[0] === "Recovery");
+}
