@@ -1,7 +1,11 @@
 /** The web app reads vaults without the Stellar SDK, so check its own encoding against the SDK's. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { Address, Contract, Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
+import { isPublic, relay } from "../api/relay.js";
+import { buildEngine } from "./engine.mjs";
 import { balanceKey, contractBytes, readProof, readTransfer, readVault, vaultKey, windows } from "../site/app/chain.js";
 
 const vault = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -72,5 +76,50 @@ assert.equal(parts[0][1], 25_000);
 assert.equal(parts.at(-1)[0], 100);
 for (let i = 1; i < parts.length; i++) assert.equal(parts[i][1], parts[i - 1][0] - 1);
 assert.ok(parts.every(([from, to]) => to - from < 10_000));
+
+// Online wallets: only the right key, for the right wallet, opens them, and any change is noticed.
+const storage = new Map();
+globalThis.localStorage = { getItem: (name) => storage.get(name) ?? null, setItem: (name, value) => storage.set(name, value), removeItem: (name) => storage.delete(name) };
+globalThis.location = { hostname: "localhost", href: "http://localhost/app/" };
+const { passwordProblem, seal, unseal } = await import("../site/app/online.js");
+const lockKey = () => crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)), "AES-GCM", false, ["encrypt", "decrypt"]);
+const [right, wrong] = [await lockKey(), await lockKey()];
+const secret = new TextEncoder().encode("owner.seed ".repeat(10_000));
+const locked = await seal(right, "kleidi:1:data", secret);
+assert.deepEqual(await unseal(right, "kleidi:1:data", locked), secret);
+assert.notEqual(await seal(right, "kleidi:1:data", secret), locked);
+const damaged = `${locked.slice(0, 40)}${locked[40] === "A" ? "B" : "A"}${locked.slice(41)}`;
+for (const attempt of [[wrong, "kleidi:1:data", locked], [right, "kleidi:2:data", locked], [right, "kleidi:1:data", damaged]]) await assert.rejects(unseal(...attempt));
+assert.ok(passwordProblem("short", "short") && passwordProblem("aaaaaaaaaaaa", "aaaaaaaaaaaa") && passwordProblem("a good long one", "another"));
+assert.equal(passwordProblem("a good long one", "a good long one"), "");
+
+// The wallet can be bundled for the browser.
+assert.ok((await buildEngine()).length > 100_000);
+
+// The relay needs a login, and reaches only the open internet.
+for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "192.168.1.1", "::1", "::ffff:10.0.0.1", "fd00::1", "fe80::1", "2002:7f00:1::"]) assert.equal(isPublic(ip), false, ip);
+for (const ip of ["1.1.1.1", "2606:4700:4700::1111"]) assert.equal(isPublic(ip), true, ip);
+const listen = async (handler) => {
+  const server = createServer(handler).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return [server, `http://127.0.0.1:${server.address().port}/`];
+};
+let seen;
+const [shop, shopUrl] = await listen((req, res) => { seen = req.headers; res.writeHead(402, { "payment-required": "terms", "set-cookie": "a=b" }).end("pay me"); });
+const check = async (login) => login === "Bearer good";
+const [strict, strictUrl] = await listen(relay({ check }));
+const [local, localUrl] = await listen(relay({ check, allowLocal: true }));
+const askRelay = async (to, url, headers = {}, login = "good") => {
+  const res = await fetch(to, { method: "POST", headers: { authorization: `Bearer ${login}` }, body: JSON.stringify({ url, headers }) });
+  return { status: res.status, ...(await res.json()), http: res.status };
+};
+assert.equal((await askRelay(strictUrl, "https://example.com", {}, "bad")).http, 401);
+for (const url of [shopUrl, "https://127.0.0.1/", "https://[::1]/", "https://2130706433/", "https://localhost/", "https://example.com:8443/", "file:///etc/passwd", "nope"]) {
+  assert.equal((await askRelay(strictUrl, url)).http, 400, url);
+}
+const bought = await askRelay(localUrl, shopUrl, { "payment-signature": "signed", authorization: "secret", cookie: "secret" });
+assert.deepEqual([bought.status, bought.headers, Buffer.from(bought.body, "base64").toString()], [402, { "payment-required": "terms" }, "pay me"]);
+assert.deepEqual([seen["payment-signature"], seen.authorization, seen.cookie], ["signed", undefined, undefined]);
+for (const server of [shop, strict, local]) server.close();
 
 console.log("web app checks ok");

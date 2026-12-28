@@ -1,5 +1,6 @@
 // The Kleidi web app. People log in with their email and link their vaults. The page reads vaults
-// from Stellar. To change something, it asks the Kleidi program on the owner's computer.
+// from Stellar. To change something, it uses the online wallet in the account (online.js), or asks
+// the Kleidi program on the owner's computer (device.js).
 // Text from the network only ever goes in as text, never as HTML.
 
 import { controlsView } from "../controls.js";
@@ -8,6 +9,7 @@ import { ago, busy, copy, field, formatAmount, h, newId, parseAmount, short, toa
 import * as account from "./account.js";
 import { contractBytes, findTransfers, inTurn, loadProof, loadVault, range, windows } from "./chain.js";
 import * as device from "./device.js";
+import * as online from "./online.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
@@ -46,7 +48,7 @@ const duration = (seconds) => (seconds < 120 ? plural(seconds, "second") : secon
 
 /** The vaults linked to this account: [{ address, name }]. */
 let linked = [];
-/** The Kleidi program on this computer: { online, wallet, error } */
+/** What signs for this vault, the open online wallet or the program on this computer: { online, wallet, error } */
 let computer = {};
 let vault;
 let transfers = new Map();
@@ -196,6 +198,7 @@ async function open(address) {
 }
 
 function clearBrowser() {
+  online.lock();
   device.forgetAll();
   for (const key of Object.keys(localStorage)) if (key.startsWith("kleidi-")) localStorage.removeItem(key);
 }
@@ -214,6 +217,13 @@ async function logOut() {
 
 /** Ask the program on this computer how it is, if this browser is connected to it. */
 async function checkComputer() {
+  if (vault && account.user() && online.has(vault.address)) {
+    const { address } = vault;
+    const wallet = online.isOpen(address) && await online.look(address).catch(() => null);
+    // If the account could not be reached, what was read before still holds.
+    if (vault?.address === address && (wallet || !online.isOpen(address))) computer = wallet ? { online: true, wallet } : {};
+    return render();
+  }
   if (!vault || !account.user() || !device.known(vault.address)) {
     computer = {};
     return render();
@@ -226,6 +236,16 @@ async function checkComputer() {
     if (vault?.address === address) computer = { online: false, error };
   }
   render();
+}
+
+/** Do something with the keys, wherever they are. */
+const send = (address, name, body) => (online.has(address) ? online.call(address, name, body) : device.call(address, name, body));
+function ask(address, action, body, say) {
+  if (!online.has(address)) return device.ask(address, action, body, say);
+  if (action === "fetch") return online.call(address, "fetch", body);
+  say("Working", "This usually takes a few seconds.");
+  const now = { ...vault, maxPayment: String(vault.maxPayment), dailyLimit: String(vault.dailyLimit), lanes: vault.lanes.map((lane) => lane.id) };
+  return online.call(address, "change", { action, ...body }, now);
 }
 
 // ---------- log in ----------
@@ -277,6 +297,10 @@ function showCode(address, sent) {
     let left = account.testing ? 3 : 60;
     again.disabled = true;
     const tick = () => {
+  if (online.lockWhenIdle()) {
+    forms = {};
+    computer = {};
+  }
       again.disabled = left > 0;
       again.textContent = left > 0 ? `Send a new code in ${left}s` : "Send a new code";
       if (left-- > 0 && again.isConnected) setTimeout(tick, 1000);
@@ -308,6 +332,128 @@ function showCode(address, sent) {
 
 const nameOf = (address) => linked.find((item) => item.address === address)?.name || short(address);
 
+/** The two password boxes, and what is wrong with them. The email helps password managers. */
+function newPassword(label) {
+  const props = { type: "password", autocomplete: "new-password" };
+  const first = field(label, `At least ${online.MIN_PASSWORD} characters. We never see it and cannot reset it.`, { ...props, id: "password" });
+  const again = field("Type it again", null, { ...props, id: "password-again" });
+  return {
+    parts: [h("input", { type: "text", autocomplete: "username", value: account.user().email, hidden: true, readonly: true }), first.el, again.el],
+    input: first.input,
+    value: () => first.input.value,
+    problem: () => online.passwordProblem(first.input.value, again.input.value, account.user().email),
+  };
+}
+
+function showCreate(why = "") {
+  vault = undefined;
+  main.dataset.vault = "";
+  const waiting = online.unfinished();
+  document.title = "Create your wallet, Kleidi";
+  header();
+  const password = waiting ? field("Wallet password", null, { id: "password", type: "password", autocomplete: "current-password" }) : newPassword("Choose a wallet password");
+  const problem = h("p", { class: "warn", role: "alert" }, why);
+  const progress = h("p", { class: "soft", role: "status" });
+  const make = h("button", { class: "btn main" }, waiting ? "Finish my wallet" : "Create my wallet");
+  main.replaceChildren(box(
+    h("h1", {}, waiting ? "Finish your wallet" : "Create your wallet"),
+    h("p", { class: "soft" }, waiting
+      ? "Your wallet was only half made. Enter its password to carry on."
+      : "You get your own vault on Stellar with 10,000 test XLM. You set its limits, and each payment uses a new key. The password locks your keys before they are saved to your account."),
+    h("form", { novalidate: true, onsubmit: (event) => {
+      event.preventDefault();
+      const typed = waiting ? password.input.value : password.value();
+      problem.textContent = waiting ? (typed ? "" : "Enter your wallet password.") : password.problem();
+      if (problem.textContent) return password.input.focus();
+      busy(make, "Creating", async () => {
+        progress.textContent = "Locking your keys. This takes about a minute, so keep this page open.";
+        const address = await online.create(typed, (step) => { progress.textContent = `${step}…`; });
+        await account.linkVault(address, "").catch(() => undefined);
+        await loadLinked();
+        await showRecovery(address);
+      }, (err) => {
+        progress.textContent = "";
+        problem.textContent = err.message;
+        // The next try carries on from here, and needs the same password.
+        if (online.unfinished() && !waiting) showCreate(`${err.message} Your progress is saved, so you can carry on.`);
+      });
+    } }, waiting ? password.el : password.parts, problem, h("div", { class: "row" }, make, linked.length > 0 && h("a", { class: "btn", href: "#account" }, "Cancel")), progress),
+    !waiting && h("p", { class: "note" }, "Already have a wallet on your computer? ", h("a", { href: "#link" }, "Link it instead"))));
+  password.input.focus();
+}
+
+async function saveRecovery(address) {
+  const url = URL.createObjectURL(new Blob([await online.recoveryFile(address)], { type: "application/json" }));
+  h("a", { href: url, download: `kleidi-recovery-${address.slice(0, 5)}-${address.slice(-5)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** The last step of making a wallet. */
+async function showRecovery(address) {
+  main.dataset.vault = "";
+  header();
+  const next = h("button", { type: "button", class: "btn", disabled: true, onclick: () => busy(next, "Opening", async () => {
+    await online.recoverySaved(address);
+    location.hash = `${address}/wallet`;
+  }) }, "I saved it. Open my wallet");
+  const get = h("button", { type: "button", class: "btn main", onclick: () => busy(get, "Preparing", async () => {
+    await saveRecovery(address);
+    next.disabled = false;
+  }) }, "Download my recovery file");
+  main.replaceChildren(box(
+    h("h1", {}, "Your wallet is ready"),
+    h("p", { class: "soft" }, "Save your recovery file now. It opens the wallet if you forget the password. If you lose both, nobody can get the wallet back, not even us."),
+    h("p", { class: "soft" }, "Keep it private, and somewhere other than your email."),
+    h("div", { class: "row" }, get, next)));
+}
+
+/** Shown where something needs the keys and the online wallet is locked. */
+function unlockBox(what) {
+  const { address } = vault;
+  const problem = h("p", { class: "warn", role: "alert" });
+  const fail = (err) => { problem.textContent = err.message; };
+  const el = h("div", { class: "new help" });
+  const opened = async () => {
+    forms = {};
+    await checkComputer();
+    toast("Wallet unlocked");
+  };
+  const byPassword = () => {
+    const password = field("Wallet password", null, { id: "unlock", type: "password", autocomplete: "current-password" });
+    const go = h("button", { class: "btn main" }, "Unlock");
+    problem.textContent = "";
+    el.replaceChildren(h("h2", {}, "Unlock your wallet"), h("p", { class: "note" }, `Enter your wallet password to ${what}. It stays unlocked until you close this page, or for 30 minutes without use.`),
+      h("form", { novalidate: true, onsubmit: (event) => {
+        event.preventDefault();
+        problem.textContent = "";
+        busy(go, "Unlocking", async () => {
+          await online.unlock(address, password.input.value);
+          await opened();
+        }, (err) => { fail(err); password.input.select(); });
+      } }, h("input", { type: "text", autocomplete: "username", value: account.user().email, hidden: true, readonly: true }), password.el, problem,
+        h("div", { class: "row" }, go, h("button", { type: "button", class: "quiet", onclick: byFile }, "Forgot the password?"))));
+  };
+  const byFile = () => {
+    const file = field("Recovery file", "The kleidi-recovery file you downloaded when you made the wallet.", { id: "file", type: "file", accept: ".json,application/json" });
+    const password = newPassword("New wallet password");
+    const go = h("button", { class: "btn main" }, "Set the new password");
+    problem.textContent = "";
+    el.replaceChildren(h("h2", {}, "Use your recovery file"),
+      h("form", { novalidate: true, onsubmit: (event) => {
+        event.preventDefault();
+        const [picked] = file.input.files;
+        problem.textContent = picked ? password.problem() : "Choose your recovery file.";
+        if (problem.textContent) return;
+        busy(go, "Working", async () => {
+          await online.recover(address, await picked.text(), password.value());
+          await opened();
+        }, fail);
+      } }, file.el, password.parts, problem, h("div", { class: "row" }, go, h("button", { type: "button", class: "quiet", onclick: byPassword }, "Use the password"))));
+  };
+  byPassword();
+  return el;
+}
+
 function showLink(typed = "") {
   main.dataset.vault = "";
   document.title = "Link a vault, Kleidi";
@@ -322,16 +468,15 @@ function showLink(typed = "") {
     input.input.focus();
   };
   main.replaceChildren(h("section", { class: "band" }, h("div", { class: "wrap" },
-    h("div", { class: "intro" }, h("h1", {}, linked.length ? "Link another vault" : "Link your vault"), h("p", { class: "soft" }, "Then you can watch it, and change its rules, from here.")),
+    h("div", { class: "intro" }, h("h1", {}, linked.length ? "Link another vault" : "Link your vault"), h("p", { class: "soft" }, "This is for a wallet you already have. ", h("a", { href: "#create" }, "Create a new one here"), " if you don’t.")),
     h("div", { class: "login" },
       h("div", { class: "new" },
         h("h2", {}, "From your computer"),
-        h("p", { class: "note" }, "This links the vault and turns on the controls. It also works if you don’t have a wallet yet."),
+        h("p", { class: "note" }, "This links a wallet that you made with the Kleidi command, and turns on the controls."),
         h("ol", {},
-          h("li", {}, h("div", {}, "Run this in your wallet’s folder, or in a new empty folder. You need Node.js 22 or newer.",
+          h("li", {}, h("div", {}, "Run this in your wallet’s folder.",
             h("div", { class: "code" }, h("div", {}, h("code", {}, "npx kleidi ui"), copyButton("Copy", "npx kleidi ui", "Command"))))),
-          h("li", {}, h("p", {}, "Your dashboard opens. If you have no wallet, click “Create my wallet”. It’s free and uses test money.")),
-          h("li", {}, h("p", {}, "Click “Link to my online account”. You come back here with the vault linked.")))),
+          h("li", {}, h("p", {}, "Your dashboard opens. Click “Link to my online account”. You come back here with the vault linked.")))),
       h("div", {},
         h("h2", {}, "With its address"),
         h("p", { class: "note" }, "You can watch the vault from any device, but not change it."),
@@ -354,6 +499,26 @@ function showLink(typed = "") {
         } }, input.el, name.el, problem, add))))));
 }
 
+/** Asks for a typed word, because this can never be undone. */
+function deleteWallet(address, change) {
+  const button = h("button", { type: "button", class: "btn", onclick: () => {
+    const word = field("Type DELETE to delete this wallet and its keys. Any money in it is lost for good.", null, { id: `delete-${address}` });
+    const yes = h("button", { type: "button", class: "btn", onclick: () => {
+      if (word.input.value.trim() !== "DELETE") return word.input.focus();
+      change(yes, "Deleting", async () => {
+        await online.remove(address);
+        await account.unlinkVault(address);
+        localStorage.removeItem(`kleidi-seen-${address}`);
+        if (vault?.address === address) vault = undefined;
+        if (store.get("kleidi-open") === address) store.set("kleidi-open", null);
+      });
+    } }, "Delete wallet");
+    button.replaceWith(h("div", { class: "sure" }, word.el, h("div", { class: "row" }, yes, h("button", { type: "button", class: "btn", onclick: showAccount }, "Cancel"))));
+    word.input.focus();
+  } }, "Delete");
+  return button;
+}
+
 function showAccount() {
   main.dataset.vault = "";
   document.title = "Your account, Kleidi";
@@ -367,16 +532,17 @@ function showAccount() {
     showAccount();
   }, fail);
   const rows = linked.map((item) => {
+    const mine = online.has(item.address);
     const input = h("input", { "aria-label": `Name for ${short(item.address)}`, value: item.name, placeholder: "No name", maxlength: "40" });
     const save = h("button", { type: "button", class: "btn", onclick: () => change(save, "Saving", () => account.renameVault(item.address, input.value.trim())) }, "Save name");
-    const remove = h("button", { type: "button", class: "btn", onclick: () => change(remove, "Unlinking", async () => {
+    const remove = mine ? deleteWallet(item.address, change) : h("button", { type: "button", class: "btn", onclick: () => change(remove, "Unlinking", async () => {
       await account.unlinkVault(item.address);
       device.forget(item.address);
       localStorage.removeItem(`kleidi-seen-${item.address}`);
       if (vault?.address === item.address) vault = undefined;
       if (store.get("kleidi-open") === item.address) store.set("kleidi-open", null);
     }) }, "Unlink");
-    return h("li", {}, h("div", {}, h("a", { class: "mono", href: `#${item.address}/wallet` }, short(item.address)), h("p", { class: "soft" }, device.known(item.address) ? "Connected to this computer" : "View only in this browser")),
+    return h("li", {}, h("div", {}, h("a", { class: "mono", href: `#${item.address}/wallet` }, short(item.address)), h("p", { class: "soft" }, mine ? "Online wallet" : device.known(item.address) ? "Connected to this computer" : "View only in this browser")),
       h("div", { class: "row" }, input, save, remove));
   });
   const remove = h("button", { type: "button", class: "btn", onclick: () => {
@@ -393,10 +559,10 @@ function showAccount() {
   } }, "Delete my account");
   main.replaceChildren(h("section", { class: "band" }, h("div", { class: "wrap narrow" },
     h("div", { class: "intro" }, h("h1", {}, "Your account"), h("p", { class: "soft" }, `Logged in as ${user.email}`)),
-    h("div", { class: "head" }, h("h2", {}, "Linked vaults"), h("a", { class: "btn", href: "#link" }, "Link another vault")),
+    h("div", { class: "head" }, h("h2", {}, "Your wallets"), h("div", { class: "row" }, h("a", { class: "btn", href: "#create" }, online.unfinished() ? "Finish your new wallet" : "Create a wallet"), h("a", { class: "btn", href: "#link" }, "Link one you have"))),
     rows.length ? h("ul", { class: "mine" }, rows) : h("p", { class: "soft" }, "None yet."),
     problem,
-    h("section", { class: "keys" }, h("h2", {}, "Delete your account"), h("p", { class: "note" }, "This removes your email and linked vaults from Kleidi. Your vaults stay on Stellar, and the keys on your computer are not touched."), h("p", { class: "note" }, remove)))));
+    h("section", { class: "keys" }, h("h2", {}, "Delete your account"), h("p", { class: "note" }, online.addresses().length ? "This deletes your online wallets and their keys. The money in them can never be moved again, so move it first. Wallets on your computer are not touched." : "This removes your email and linked vaults from Kleidi. Your vaults stay on Stellar, and the keys on your computer are not touched."), h("p", { class: "note" }, remove)))));
 }
 
 // ---------- pages ----------
@@ -437,7 +603,7 @@ function walletView() {
       h("div", {}, h("div", { class: "head" }, h("h2", {}, "Latest activity"), h("a", { href: link("payments") }, "See all")), list(newest().slice(0, 6), "No payments in the last week.")),
       h("div", { class: "side" },
         h("section", {}, h("div", { class: "head" }, h("h2", {}, "Vault")), facts([
-          ["State", vault.frozen ? "Frozen" : "Working"], ["Your computer", computer.online ? "Connected" : "Not connected"], ["Payments made", String(made)], ["Lanes", String(vault.lanes.length)], ["Can pay", vault.recipients.length === 1 ? "1 address" : `${vault.recipients.length} addresses`],
+          ["State", vault.frozen ? "Frozen" : "Working"], online.has(vault.address) ? ["Keys", computer.online ? "Unlocked" : "Locked with your password"] : ["Your computer", computer.online ? "Connected" : "Not connected"], ["Payments made", String(made)], ["Lanes", String(vault.lanes.length)], ["Can pay", vault.recipients.length === 1 ? "1 address" : `${vault.recipients.length} addresses`],
         ]))))),
   ];
 }
@@ -457,7 +623,7 @@ function paymentsView() {
 function keysView() {
   const numbers = keyNumbers();
   const used = payments().filter((item) => item.proof?.keyHash);
-  return page("Keys", "Each payment uses a new key that works once. These are fingerprints, which are safe to show. The keys themselves stay with your signer.",
+  return page("Keys", "Each payment uses a new key that works once. These are fingerprints, which are safe to show. The keys themselves are never shown.",
     h("div", { class: "lanes" }, vault.lanes.map((lane) => h("article", { class: vault.frozen ? "frozen" : null },
       keySvg(lane.keyHash, `Key ${lane.step + 1} of lane ${lane.id}`),
       h("div", {}, h("h2", {}, `Lane ${lane.id}: key ${lane.step + 1} is ready`), facts([
@@ -475,6 +641,7 @@ function keysView() {
 
 /** What is needed before this page can change anything. */
 function connectHelp(what) {
+  if (online.has(vault.address)) return unlockBox(what);
   const known = device.known(vault.address);
   const retry = h("button", { type: "button", class: "btn", onclick: () => busy(retry, "Checking", checkComputer) }, "Check again");
   return h("div", { class: "new help" },
@@ -488,6 +655,7 @@ function connectHelp(what) {
 }
 
 function signerNotice() {
+  if (online.has(vault.address)) return null;
   if (!computer.online || computer.wallet.signerOnline) return null;
   const start = h("button", { type: "button", class: "btn", onclick: () => busy(start, "Starting", async () => {
     await device.call(vault.address, "signer", {});
@@ -501,7 +669,10 @@ let forms = {};
 
 function rulesView() {
   if (!computer.online) {
-    return page("Controls", "The contract enforces these rules. Your agent cannot change them.",
+    // Kept as it is while someone types a password, unless a rule changes.
+    const rules = [vault.frozen, vault.maxPayment, vault.dailyLimit, vault.recipients].join();
+    if (forms.lockedRules?.rules === rules && online.has(vault.address)) return forms.lockedRules.parts;
+    const parts = page("Controls", "The contract enforces these rules. Your agent cannot change them.",
       h("div", { class: "work" },
         h("div", {}, facts([
           ["State", vault.frozen ? "Frozen. Nothing can be paid." : "Working"],
@@ -513,24 +684,67 @@ function rulesView() {
         ]), h("section", { class: "keys" }, h("div", { class: "head" }, h("h2", {}, "Addresses it can pay")),
           h("ul", { class: "who" }, vault.recipients.map((item) => h("li", {}, h("span", { class: "mono addr-full" }, item, item === vault.pool && " (private pool)"), copyButton("Copy", item, "Address")))))),
         connectHelp("change your limits, freeze the wallet, or add a lane")));
+    forms.lockedRules = { rules, parts };
+    return parts;
   }
   forms.controls ??= controlsView({
     state: () => vault && { ...vault, recovering: !!vault.recoveryReady },
     can: () => computer.wallet?.can ?? { owner: false, guardians: false },
     change: async (action, body, say) => {
       const { address } = vault;
-      const done = await device.ask(address, action, body, say);
+      const done = await ask(address, action, body, say);
       const next = await loadVault(address);
       if (vault?.address === address) vault = next;
       checkComputer();
       return done?.readyAt ? `Started. Press “Replace the keys” again after ${new Date(done.readyAt).toLocaleString()} to finish.` : "Done. The vault now follows this.";
     },
-    note: h("p", { class: "soft" }, "When you save, Kleidi asks you to approve it on your computer. Freezing works straight away."),
+    note: h("p", { class: "soft" }, online.has(vault.address) ? "You are the owner. Changes reach the vault a few seconds after you save them." : "When you save, Kleidi asks you to approve it on your computer. Freezing works straight away."),
   });
-  forms.signer ??= signerSwitch();
+  forms.signer ??= online.has(vault.address) ? passwordSection() : signerSwitch();
   forms.controls.update();
   forms.signer.update();
   return [forms.controls.el, forms.signer.el];
+}
+
+/** Password, recovery file and lock, for a wallet in the account. */
+function passwordSection() {
+  const { address } = vault;
+  const password = newPassword("New wallet password");
+  const problem = h("p", { class: "warn", role: "alert" });
+  const save = h("button", { class: "btn" }, "Change the password");
+  const form = h("form", { novalidate: true, onsubmit: (event) => {
+    event.preventDefault();
+    problem.textContent = password.problem();
+    if (problem.textContent) return password.input.focus();
+    busy(save, "Changing", async () => {
+      await online.changePassword(address, password.value());
+      form.reset();
+      toast("Password changed");
+    }, (err) => { problem.textContent = err.message; });
+  } }, h("h2", {}, "Wallet password"), password.parts, problem, h("div", { class: "row" }, save));
+  const get = h("button", { type: "button", class: "btn", onclick: () => busy(get, "Preparing", async () => {
+    await saveRecovery(address);
+    await online.recoverySaved(address);
+    await checkComputer();
+  }) }, "Download my recovery file");
+  const settle = h("button", { type: "button", class: "btn", onclick: () => busy(settle, "Checking", async () => {
+    const done = await online.call(address, "settle");
+    toast(done.recovered === false ? "Nothing is waiting" : "Payments updated");
+  }) }, "Settle waiting payments");
+  const item = (title, text, button) => h("li", {}, h("h3", {}, title), h("p", { class: "soft" }, text), h("div", {}, button));
+  return {
+    el: h("section", { class: "band flush" }, h("div", { class: "wrap work" }, form, h("ul", { class: "acts" },
+      item("Recovery file", "It opens the wallet if you forget the password. Changing the password does not change this file.", get),
+      item("Waiting payments", "If a payment was cut off, this finds out whether it went through.", settle),
+      item("Lock the wallet", "You need the password again before you can pay or change anything.", h("button", { type: "button", class: "btn", onclick: lockNow }, "Lock now"))))),
+    update() {},
+  };
+}
+
+function lockNow() {
+  online.lock();
+  forms = {};
+  checkComputer();
 }
 
 function signerSwitch() {
@@ -555,7 +769,10 @@ function signerSwitch() {
 }
 
 function payView() {
-  if (!computer.online) return page("Pay", "Pay an approved address, or buy from an API.", connectHelp("make payments"));
+  if (!computer.online) {
+    const locked = () => page("Pay", "Pay an approved address, or buy from an API.", connectHelp("make payments"));
+    return online.has(vault.address) ? (forms.lockedPay ??= locked()) : locked();
+  }
   forms.pay ??= payForm();
   return forms.pay;
 }
@@ -579,14 +796,14 @@ function payForm() {
   const id = field("Request ID", "Your own name for this payment. The same ID is never paid twice.", { id: "request", class: "mono", value: newId() });
   const pay = h("button", { class: "btn main" }, "Pay");
   const check = h("button", { type: "button", class: "btn", onclick: () => good(sum.input) && busy(check, "Checking", async () => {
-    await device.call(address, "check", { to: to.input.value, amount: sum.input.value });
+    await send(address, "check", { to: to.input.value, amount: sum.input.value });
     show("ok", "This payment would go through", h("p", {}, "Nothing was paid."));
   }, fail) }, "Check only");
   const payment = h("form", { novalidate: true, onsubmit: (event) => {
     event.preventDefault();
     if (!good(sum.input)) return;
     busy(pay, "Paying", async () => {
-      const paid = await device.call(address, "pay", { to: to.input.value, amount: sum.input.value, requestId: id.input.value });
+      const paid = await send(address, "pay", { to: to.input.value, amount: sum.input.value, requestId: id.input.value });
       show("ok", `Paid ${sum.input.value} ${units}`, h("p", {}, `Key ${paid.step + 1} on lane ${paid.laneId} signed it and is now used up.`), h("p", {}, h("a", { href: `#${address}/receipt/${paid.txHash}` }, "See the receipt")));
       id.input.value = newId();
       await checkComputer();
@@ -602,14 +819,30 @@ function payForm() {
     event.preventDefault();
     if (!good(max.input)) return;
     busy(buy, "Buying", async () => {
-      const got = await device.ask(address, "fetch", { url: url.input.value.trim(), maxPrice: max.input.value, requestId: buyId.input.value }, (title, text) => show("wait", title, h("p", {}, text)));
+      const got = await ask(address, "fetch", { url: url.input.value.trim(), maxPrice: max.input.value, requestId: buyId.input.value }, (title, text) => show("wait", title, h("p", {}, text)));
       show(got.status < 400 ? "ok" : "bad", got.txHash ? `Paid ${formatAmount(got.amount, symbol)} ${units} and got status ${got.status}` : `Status ${got.status}. Nothing was paid`,
         h("pre", { tabindex: "0" }, got.body || "(empty reply)"), got.truncated && h("p", { class: "soft" }, "The reply is longer than shown."));
       buyId.input.value = newId();
+      await checkComputer();
       update(session);
     }, fail);
   } }, h("h2", {}, "Buy from an API"), url.el, max.el, buyId.el, h("div", { class: "row" }, buy));
-  return page("Pay", "Your computer signs these, and the vault checks every rule first.", h("div", {}, result), h("div", { class: "work" }, payment, purchase));
+  return page("Pay", "Each payment is signed with a new key, and the vault checks every rule first.", h("div", {}, result), h("div", { class: "work" }, payment, purchase));
+}
+
+/** What a purchase brought back, or a way to collect it. */
+function deliveryView(own, got) {
+  if (got) {
+    return h("section", { class: "keys" }, h("div", { class: "head" }, h("h2", {}, "What you received"), copyButton("Copy", got.body, "Reply", "btn")),
+      h("pre", { class: "got", tabindex: "0" }, got.body || "(empty reply)"), got.truncated && h("p", { class: "note" }, "The reply is longer than shown."));
+  }
+  const { address } = vault;
+  const problem = h("p", { class: "warn", role: "alert" });
+  const collect = h("button", { type: "button", class: "btn main", onclick: () => busy(collect, "Asking the seller", async () => {
+    await online.call(address, "fetch", { url: own.url, requestId: own.requestId, again: true });
+    await checkComputer();
+  }, (err) => { problem.textContent = err.message; }) }, "Get what I paid for");
+  return h("section", { class: "keys" }, h("h2", {}, "Not received yet"), h("p", { class: "note" }, "You paid, but the seller’s reply is not saved here. Ask for it again. You will not pay twice."), problem, h("div", { class: "row note" }, collect));
 }
 
 function receiptView(hash) {
@@ -626,6 +859,7 @@ function receiptView(hash) {
       h("a", { href: `https://stellar.expert/explorer/testnet/tx/${hash}`, rel: "noreferrer" }, "Look for it on stellar.expert"), back));
   }
   const { proof } = item;
+  const got = own && computer.wallet.deliveries?.[own.requestId];
   const number = keyNumbers().get(item.id);
   return [h("section", { class: "band" }, h("div", { class: "wrap" },
     h("div", { class: "actions" }, back, copyButton("Copy link", location.href, "Link", "btn"), h("button", { type: "button", class: "btn", onclick: () => print() }, "Print or save as PDF")),
@@ -645,7 +879,8 @@ function receiptView(hash) {
         ["Network", "Stellar testnet. Test money only."],
         ["Proof", h("a", { href: `https://stellar.expert/explorer/testnet/tx/${item.hash}`, rel: "noreferrer" }, "See this payment on stellar.expert")],
       ])),
-    item.out && !own && h("p", { class: "note" }, "Your own name for the payment, the request ID, is not on Stellar. It shows here when your computer is connected.")))];
+    own?.url && online.has(vault.address) && deliveryView(own, got),
+    item.out && !own && account.user() && h("p", { class: "note" }, `Your own name for the payment, the request ID, is not on Stellar. It shows here when your ${online.has(vault.address) ? "wallet is unlocked" : "computer is connected"}.`)))];
 }
 
 function page(title, intro, ...children) {
@@ -690,6 +925,7 @@ function render() {
   $("notices").replaceChildren(...[
     trouble && h("div", { class: "notice" }, h("p", {}, `${trouble.message} This may be out of date. Trying again soon.`)),
     signerNotice(),
+    computer.online && computer.wallet.recoverySaved === false && h("div", { class: "notice" }, h("p", {}, "You have not saved your recovery file. Without it, a forgotten password means a lost wallet."), h("a", { class: "btn", href: link("controls") }, "Save it in Controls")),
     vault.recoveryReady && h("div", { class: "notice bad" }, h("p", {}, "Someone started a recovery that replaces every payment key. If it wasn’t you, cancel it in Controls.")),
     vault.frozen && !vault.recoveryReady && h("div", { class: "notice bad" }, h("p", {}, "The vault is frozen. Nothing can be paid until you unfreeze it in Controls.")),
   ].filter(Boolean));
@@ -701,7 +937,8 @@ function render() {
 
 let loadedFor;
 async function loadLinked() {
-  linked = await account.vaults();
+  const [list] = await Promise.all([account.vaults(), online.refresh()]);
+  linked = [...list, ...online.addresses().filter((address) => !list.some((item) => item.address === address)).map((address) => ({ address, name: "" }))];
   loadedFor = account.user()?.id;
 }
 
@@ -760,10 +997,11 @@ async function go() {
   }
   if (address === "account") return showAccount();
   if (address === "link") return showLink();
+  if (address === "create") return showCreate();
   if (!address) {
     const last = store.get("kleidi-open");
     const first = linked.find((item) => item.address === last) ?? linked[0];
-    return first ? location.replace(`#${first.address}/wallet`) : showLink();
+    return first ? location.replace(`#${first.address}/wallet`) : showCreate();
   }
   if (!contractBytes(address)) return message("That link is not complete", "It does not hold a full vault address.", h("a", { class: "btn", href: "#" }, "Your wallet"));
   if (!shared && !linked.some((item) => item.address === address)) return showLink(address);

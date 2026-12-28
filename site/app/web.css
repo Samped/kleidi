@@ -69,3 +69,7 @@ li>a.pay{border-bottom:0}
 li:last-child>a.pay{border-bottom:1px solid var(--line)}
 .lanes h2{margin-bottom:14px}
 .side .facts div{grid-template-columns:minmax(0,1fr) auto}
+.got{max-width:820px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--field);padding:16px 20px;font:13.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.card .note a{color:var(--link)}
+.help form{margin-top:18px}
+main div[aria-live]:has(>.result){margin-bottom:28px}
