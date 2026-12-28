@@ -41,9 +41,22 @@ Open **Rules** to change limits and approved addresses, freeze or unfreeze the w
 
 ## Your online account
 
-The [web app](https://kleidi.vercel.app/app/) does the same from the Kleidi website. Log in with your email and the code it sends you, then link your vaults.
+The [web app](https://kleidi.vercel.app/app/) gives you the same dashboard in any browser. Log in with your email and the code it sends you.
 
-To link this computer, click **Link to my online account** in the dashboard. You can also link a vault by its address, to watch it from any device.
+### Create a wallet online
+
+Choose a wallet password and click **Create my wallet**. There is nothing to install. You can pay, buy from an API, change the rules, and see every receipt, with what you bought, from any device.
+
+- **Your keys are encrypted in your browser** with the wallet password, then saved to your account. Kleidi cannot read them.
+- **Save the recovery file.** It opens the wallet if you forget the password. If you lose both, nobody can restore the wallet.
+- **Watching needs only your login.** To pay or change something, unlock the wallet with its password. It locks again when you close the page, or after 30 minutes without use.
+- Purchases online work with public `https` addresses.
+
+An agent on your computer needs a wallet on your computer. Make that one with `npx kleidi ui`.
+
+### Link a wallet you have
+
+To link a wallet on this computer, click **Link to my online account** in the dashboard. You can also link a vault by its address, to watch it from any device.
 
 | | Linked by address | Linked from your computer |
 | --- | --- | --- |
@@ -51,7 +64,7 @@ To link this computer, click **Link to my online account** in the dashboard. You
 | Pay, and buy from an API | | Yes |
 | Change rules, freeze, add lanes, replace keys | | Yes |
 
-**Your keys never leave your computer.** The website sends each request to the Kleidi program there, so `npx kleidi ui` must be running.
+**The keys of a linked wallet never leave your computer.** The website sends each request to the Kleidi program there, so `npx kleidi ui` must be running.
 
 - **Payments within your rules, and freezing,** work straight away.
 - **Everything else needs your approval.** Kleidi opens a page on your computer that shows exactly what will change. Click **Approve** or **Refuse**.
