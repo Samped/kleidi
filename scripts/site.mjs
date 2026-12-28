@@ -50,6 +50,9 @@ if (process.argv.includes("--build")) {
         return res.writeHead(500, { "content-type": "text/plain" }).end(err.message);
       }
     }
+    if (name === "app/config.js" && process.argv.includes("--test-login")) {
+      return res.writeHead(200, { "content-type": types[".js"], "cache-control": "no-cache" }).end('export const SUPABASE_URL = "";\nexport const SUPABASE_KEY = "";\n');
+    }
     const path = files.get(name);
     if (!path) return res.writeHead(404).end("not found");
     res.writeHead(200, { "content-type": types[extname(name)] ?? "text/plain", "cache-control": "no-cache" });

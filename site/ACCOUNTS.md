@@ -32,7 +32,7 @@ Copy the project URL and the **publishable** key (older projects call it `anon`)
 
 ## Try it without Supabase
 
-Run `npm run site` and open the link. While `config.js` is empty, the preview has a test login that shows the code on the page and sends no email.
+Run `npm run site -- --test-login` and open the link. This preview shows the code on the page and sends no email.
 
 To use a local dashboard with the preview, start it with the preview's address:
 
