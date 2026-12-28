@@ -61,8 +61,19 @@ export async function copy(text, name) {
 export const newId = () => `web-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 
 export function field(label, hint, props) {
-  const input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", ...props });
+  const input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", autocapitalize: "off", autocorrect: "off", ...props });
   return { input, el: h("label", { for: props.id }, label, input, hint && h("span", {}, hint)) };
+}
+
+/** Bring an answer into view. On a phone it is often below the button that asked for it. */
+export function reveal(el) {
+  requestAnimationFrame(() => {
+    const { top, bottom, height } = el.getBoundingClientRect();
+    // The menu covers the bottom of the screen on a phone.
+    if (!height || (top >= 0 && bottom <= innerHeight - 72)) return;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: height > innerHeight * 0.6 ? "start" : "center", behavior: calm ? "auto" : "smooth" });
+  });
 }
 
 /** Show that a button is working, and stop it from being pressed twice. */

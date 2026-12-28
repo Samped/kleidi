@@ -119,3 +119,28 @@ main div[aria-live]:has(>.result){margin-bottom:28px}
 .steps>li>.code+.code{margin-top:4px}
 @media(max-width:640px){#tabs{overflow-x:auto;scrollbar-width:none}#tabs a{padding:0 4px;font-size:12.5px}}
 .narrow .steps>li{counter-increment:s}.narrow .steps>li>h3::before{content:counter(s) ". ";color:var(--brass);font-family:var(--mono)}
+
+/* Phones: the menu sits at the bottom, where a thumb reaches it */
+#tabs svg{display:none;width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.actions .btn{justify-content:center}
+@media(pointer:coarse){
+  .account a{display:flex;align-items:center;min-height:44px}.account .btn,.account select{min-height:44px}.account select{font-size:16px}
+  .facts .quiet{min-height:44px;margin-block:-11px;padding:0 10px}
+}
+@media(max-width:640px){
+  html{scroll-padding-bottom:84px}
+  body:has(#tabs:not([hidden])){padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}
+  #tabs{position:fixed;inset:auto 0 0;z-index:5;width:auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));overflow:visible;background:var(--field);border-top:1px solid var(--line);padding:0 max(4px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(4px,env(safe-area-inset-left,0px))}
+  #tabs a{flex-direction:column;justify-content:center;gap:4px;min-height:61px;padding:0;margin:0;border:0;font:500 11.5px/1.2 "Geist",system-ui,sans-serif;letter-spacing:-.01em}
+  #tabs a[aria-current]{color:var(--brass)}
+  #tabs svg{display:block}
+  #toast{bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:6;max-width:calc(100vw - 32px)}
+  .stats div{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 16px}.stats dd{font-size:18px}
+  .actions .btn{flex:1 1 auto}
+  .steps form .btn.main{width:100%;min-height:50px}
+  .mine input{width:100%;font-size:16px;min-height:44px}
+  .show{padding-block:14px}.show svg{width:82%}
+  .side-form{padding-block:28px 40px}
+  .pane form,.pane .stack{margin-top:24px}
+}
+@media(max-width:350px){#tabs a{font-size:10.5px}}

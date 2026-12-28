@@ -134,3 +134,9 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 2
 .watch dt{font:600 14px/1.8 var(--mono)}
 .watch dd{color:var(--soft)}
 .or{margin:32px 0 12px;font-size:16px}
+
+/* Fingers need more room than a mouse */
+@media(pointer:coarse){
+  .top .btn,.btn,.quiet{min-height:44px}
+  nav a,footer a{display:inline-flex;align-items:center;min-height:44px}
+}

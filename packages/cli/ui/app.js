@@ -3,7 +3,7 @@
 
 import { changeLines, controlsView } from "./controls.js";
 import { keySvg, miniKey } from "./key.js";
-import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "./shared.js";
+import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, reveal, short, toast } from "./shared.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
@@ -215,6 +215,7 @@ function tryView() {
 
   function show(kind, title, ...rest) {
     result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), ...rest.filter(Boolean)));
+    reveal(result);
   }
   async function run(button, label, task) {
     result.replaceChildren();

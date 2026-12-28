@@ -1,7 +1,7 @@
 // The owner's controls: limits, approved addresses, freeze, lanes and recovery.
 // The dashboard and the website both show this. They differ only in how `change` gets it done.
 
-import { busy, field, formatAmount, h, parseAmount } from "./shared.js";
+import { busy, field, formatAmount, h, parseAmount, reveal } from "./shared.js";
 
 const ADDRESS = /^[GC][A-Z2-7]{55}$/;
 
@@ -16,7 +16,10 @@ export function controlsView({ state, can, change, note }) {
   const units = symbol ?? "units";
   const plain = (raw) => formatAmount(raw, symbol).replaceAll(",", "");
   const result = h("div", { "aria-live": "polite" });
-  const show = (kind, title, text) => result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), text && h("p", {}, text)));
+  const show = (kind, title, text) => {
+    result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), text && h("p", {}, text)));
+    reveal(result);
+  };
 
   const buttons = [];
   /** A button that says what it will do, then asks once more before it does it. */
@@ -60,7 +63,7 @@ export function controlsView({ state, can, change, note }) {
   const typed = () => JSON.stringify([max.input.value.trim(), daily.input.value.trim(), addresses]);
 
   const drawList = () => list.replaceChildren(...addresses.map((address, i) => {
-    const input = h("input", { class: "mono", "aria-label": `Approved address ${i + 1}`, value: address, spellcheck: "false", autocomplete: "off",
+    const input = h("input", { class: "mono", "aria-label": `Approved address ${i + 1}`, value: address, spellcheck: "false", autocomplete: "off", autocapitalize: "off", autocorrect: "off",
       oninput: () => { addresses[i] = input.value.trim(); draw(); } });
     return h("div", { class: "addr" }, input, h("button", { type: "button", class: "btn", "aria-label": `Remove address ${i + 1}`, onclick: () => { addresses.splice(i, 1); drawList(); draw(); } }, "Remove"));
   }));

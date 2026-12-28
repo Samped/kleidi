@@ -5,7 +5,7 @@
 
 import { controlsView } from "../controls.js";
 import { keySvg, miniKey } from "../key.js";
-import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "../shared.js";
+import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, reveal, short, toast } from "../shared.js";
 import * as account from "./account.js";
 import { contractBytes, findTransfers, inTurn, loadProof, loadVault, range, windows } from "./chain.js";
 import * as device from "./device.js";
@@ -637,6 +637,24 @@ function showAccount() {
 // ---------- pages ----------
 
 const VIEWS = { wallet: ["Wallet", walletView], payments: ["Payments", paymentsView], pay: ["Pay", payView], keys: ["Keys", keysView], integrate: ["Integrate", integrateView], controls: ["Controls", rulesView] };
+/** Shown in the menu at the bottom of a phone screen. */
+const ICONS = {
+  wallet: "M3 8h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZL15 4v4M16 14h1.5",
+  payments: "M6 3h12v18l-3-2-3 2-3-2-3 2ZM9.5 8h5M9.5 12h5",
+  pay: "M5 19 19 5M9 5h10v10",
+  keys: "M11 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0H21v4M17 12v3",
+  integrate: "m8 7-5 5 5 5M16 7l5 5-5 5",
+  controls: "M4 7h8M18 7h2M4 17h2M12 17h8M17 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0M11 17a2 2 0 1 0-4 0 2 2 0 1 0 4 0",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
 const link = (view) => `#${vault.address}/${view}`;
 
 function row(item) {
@@ -854,7 +872,10 @@ function payForm() {
   let buying = false;
   let as = "Terminal";
   const result = h("div", { "aria-live": "polite" });
-  const show = (kind, title, ...rest) => result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), ...rest.filter(Boolean)));
+  const show = (kind, title, ...rest) => {
+    result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), ...rest.filter(Boolean)));
+    reveal(result);
+  };
   const fail = (err) => {
     const waiting = ["PENDING", "NOT_DELIVERED", "NOT_RUNNING"].includes(err.code);
     show(waiting ? "wait" : "bad", err.code && err.code !== "UNKNOWN" ? err.code : "That did not work", h("p", {}, err.message),
@@ -1097,7 +1118,7 @@ function header(current) {
   const user = account.user();
   const tabs = $("tabs");
   tabs.hidden = !vault || !user;
-  tabs.replaceChildren(...(tabs.hidden ? [] : Object.entries(VIEWS).map(([name, [label]]) => h("a", { href: link(name), "aria-current": name === current && "page" }, label))));
+  tabs.replaceChildren(...(tabs.hidden ? [] : Object.entries(VIEWS).map(([name, [label]]) => h("a", { href: link(name), "aria-current": name === current && "page" }, icon(name), label))));
   $("notices").replaceChildren();
   if (!user) return $("account").replaceChildren(...(account.ready && vault ? [h("a", { href: "#" }, "Log in")] : []));
   const pick = linked.length > 1 && vault && h("select", { "aria-label": "Vault", onchange: () => { location.hash = `${pick.value}/wallet`; } },

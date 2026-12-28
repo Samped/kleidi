@@ -66,3 +66,4 @@ article td:first-child{font-weight:500}
   article td:not(:first-child):not([data-l=""])::before{content:attr(data-l) ": ";color:var(--soft)}
   article td:empty{display:none}
 }
+@media(pointer:coarse){#search{min-height:44px}}
