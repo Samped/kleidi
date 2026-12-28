@@ -112,9 +112,9 @@ assert.doesNotMatch(JSON.stringify(real), /PRIVATE|SECRET/);
 assert.match((await call("demo-freeze", { frozen: true })).data.error.message, /only the owner/);
 
 // The website can connect with its own key, only from its own address.
-const SITE = "https://samped.github.io";
+const SITE = "https://kleidi.vercel.app";
 const linked = (await call("link", {})).data.url;
-const [, webPort, webKey] = /^https:\/\/samped\.github\.io\/kleidi\/app\/#connect=(\d+)\.([0-9a-f]{48})$/.exec(linked);
+const [, webPort, webKey] = /^https:\/\/kleidi\.vercel\.app\/app\/#connect=(\d+)\.([0-9a-f]{48})$/.exec(linked);
 assert.equal(Number(webPort), port);
 assert.ok(!readFileSync(join(secrets, "web.json"), "utf8").includes(webKey), "only a fingerprint is saved");
 const web = async (path, body, { key = webKey, origin = SITE } = {}) => {

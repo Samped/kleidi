@@ -41,7 +41,7 @@ Open **Rules** to change limits and approved addresses, freeze or unfreeze the w
 
 ## Your online account
 
-The [web app](https://samped.github.io/kleidi/app/) does the same from the Kleidi website. Log in with your email and the code it sends you, then link your vaults.
+The [web app](https://kleidi.vercel.app/app/) does the same from the Kleidi website. Log in with your email and the code it sends you, then link your vaults.
 
 To link this computer, click **Link to my online account** in the dashboard. You can also link a vault by its address, to watch it from any device.
 

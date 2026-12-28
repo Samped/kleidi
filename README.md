@@ -11,7 +11,7 @@
 
 A smart contract vault that changes its key after every payment and enforces your spending policy on chain.
 
-[Quickstart](docs/quickstart.md) · [Documentation](docs/index.md) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Status](#project-status)
+[Website](https://kleidi.vercel.app) · [Quickstart](docs/quickstart.md) · [Documentation](docs/index.md) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Status](#project-status)
 
 </div>
 

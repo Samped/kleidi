@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { atomicWrite, readJson } from "@kleidi/shared";
 
 /** The website that may connect. KLEIDI_SITE changes it, for people who host their own. */
-export const SITE = new URL(process.env.KLEIDI_SITE ?? "https://samped.github.io/kleidi/");
+export const SITE = new URL(process.env.KLEIDI_SITE ?? "https://kleidi.vercel.app/");
 const MAX_LINKS = 5;
 
 type Links = { links: Array<{ hash: string; at: number }> };
