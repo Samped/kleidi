@@ -208,13 +208,13 @@ npm run demo             # a guided demo at http://127.0.0.1:8788
 
 ## Project status
 
-Kleidi is a **testnet preview**, version 0.1.3.
+Kleidi is a **testnet preview**, version 0.1.4.
 
 | Area | Status |
 | --- | --- |
 | Network | Stellar testnet. Mainnet is blocked in code |
 | Independent security audit | Not done. Required before use with real funds |
-| npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.3 |
+| npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.4 |
 | Private pool and passport | Experimental. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
 
 ## License

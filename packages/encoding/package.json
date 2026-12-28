@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/encoding",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Payment and owner message encoding for the Kleidi vault",
   "keywords": [
     "kleidi",
