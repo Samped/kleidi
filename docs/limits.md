@@ -26,15 +26,17 @@ At setup, amounts are in whole coins:
 npx kleidi init --recipient G... --max-payment 1 --daily-limit 10
 ```
 
-Later, amounts are in stroops. This allows 1 coin per payment and 10 per day:
+Later, change one thing at a time. The rest stays as it is:
 
 ```bash
-npx kleidi set-policy 10000000 100000000 G...first G...second
+npx kleidi limits --daily-limit 20
+npx kleidi allow G...new
+npx kleidi disallow G...old
 ```
 
-> **This replaces the whole list.** Include every address you want to keep. The [dashboard](dashboard.md) shows your current list and writes this command for you.
+`npx kleidi limits` and `npx kleidi recipients` show the rules as they are now. To replace the limits and the whole list in one step, use [`set-policy`](cli.md).
 
-`set-policy` needs the owner key. Agents have no tool for it.
+Changes need the owner key. Agents have no tool for them.
 
 ## Choose good limits
 
@@ -54,7 +56,7 @@ const spent = await wallet.spentLastDay(); // in stroops
 
 ## Lane budgets
 
-Each lane also has its own budget, which resets at midnight UTC. Lanes made by `init` get the daily limit as their budget. Lanes from `add-lane` get 20 coins. The vault's daily cap still covers all lanes together, so more lanes never let an agent spend more than the daily cap.
+Each lane also has its own budget, which resets at midnight UTC. Lanes made by `init` get the daily limit as their budget. Lanes from `add-lane` get 20 coins, or what you give with `--budget`. The vault's daily cap still covers all lanes together, so more lanes never let an agent spend more than the daily cap.
 
 A lane budget cannot be changed after the lane is made. If you raise the daily limit, older lanes keep their old budget. Adding a lane gives you more room.
 
@@ -68,4 +70,4 @@ This tests the freeze, the payment cap, the recipient, and the balance, and pays
 
 ## Let agents buy from new sellers
 
-An agent cannot pay a seller you have not approved. If it meets one, it gets `RECIPIENT_NOT_ALLOWED` with the address in the message. Have it ask you, then add the address with `set-policy`.
+An agent cannot pay a seller you have not approved. If it meets one, it gets `RECIPIENT_NOT_ALLOWED` with the address in the message. Have it ask you, then add the address with `npx kleidi allow <address>`.

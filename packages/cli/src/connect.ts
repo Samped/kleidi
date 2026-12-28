@@ -61,5 +61,5 @@ export async function connectWallet(path: string, port?: number) {
   const recipients = await wallet.recipients();
   // Without a list of recipients, the wallet reads it from the vault, so the owner's changes count here at once.
   atomicWrite(walletPath, JSON.stringify({ network: file.network, vaultAddress: file.vault, token: file.token, signerUrl, lanes: [file.lane] }, null, 2));
-  return { vault: file.vault, network: file.network, lane: file.lane, budget: BigInt(lane.budget), recipients, secrets };
+  return { vault: file.vault, token: file.token, network: file.network, lane: file.lane, budget: BigInt(lane.budget), recipients, secrets };
 }

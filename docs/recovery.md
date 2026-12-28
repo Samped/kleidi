@@ -56,7 +56,7 @@ The default is 15 seconds, which only suits testing. Use hours or days for anyth
 
 The owner key cannot be replaced. Freeze does not help, because the same key can unfreeze. Make a new vault, move your money to it, and update your agents.
 
-Payments go only to approved addresses, so the owner must first approve the new vault's address with `set-policy`. Move the money in payments up to your cap.
+Payments go only to approved addresses, so the owner must first approve the new vault's address with `npx kleidi allow <address>`. Move the money in payments up to your cap.
 
 ## Where to keep each key
 

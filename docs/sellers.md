@@ -25,7 +25,7 @@ Buyers call it with `wallet.fetch(url, { maxPrice })`, or from a terminal:
 npx kleidi fetch http://localhost:3000/data 1000000
 ```
 
-A Kleidi buyer's vault must allow your address first. Its owner adds you with `kleidi set-policy`.
+A Kleidi buyer's vault must allow your address first. Its owner adds you with `kleidi allow <address>`.
 
 ## USDC or XLM
 

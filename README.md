@@ -151,13 +151,14 @@ The [private pool and passport](docs/pool-and-passport.md) are experimental and 
 | --- | --- | --- |
 | Check balance and limits | `kleidi status` | None |
 | Settle a payment with an unknown result | `kleidi recover-pending` | Signer |
-| Change limits and recipients | `kleidi set-policy` | Owner |
+| Change limits | `kleidi limits` | Owner |
+| Change who can be paid | `kleidi allow`, `kleidi disallow` | Owner |
 | Add a lane | `kleidi add-lane` | Owner |
 | Stop or resume all payments | `kleidi freeze`, `kleidi unfreeze` | Owner |
 | Replace every payment key | `kleidi recover` | 2 of 3 guardians |
 | Stop a recovery | `kleidi cancel-recovery` | Owner |
 
-Run them with `npx`, or with `npm run cli -- <command>` in a clone of this repository. `set-policy` replaces the whole recipient list, so include every address you want to keep. The incident steps are in [Freeze and recover](docs/recovery.md).
+Run them with `npx`, or with `npm run cli -- <command>` in a clone of this repository. The incident steps are in [Freeze and recover](docs/recovery.md).
 
 ## Documentation
 

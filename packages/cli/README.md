@@ -48,11 +48,14 @@ await wallet.pay({ to: "G...", amount: xlm("0.1"), requestId: "order-1001" });
 | `kleidi status` | Show the balance and limits |
 | `kleidi pay <address> <amount> [requestId]` | Pay an approved address |
 | `kleidi fetch <url> <maxPrice> [requestId]` | Get a URL, and pay if it asks |
-| `kleidi set-policy ...` | Change limits and approved addresses |
+| `kleidi payments` | List what this computer paid |
+| `kleidi limits [--max-payment 5] [--daily-limit 20]` | Show or change the limits |
+| `kleidi recipients`, `allow <address>`, `disallow <address>` | Show or change who the agent may pay |
+| `kleidi agent` | Add the wallet to `.mcp.json` for Claude Code and other agents |
 | `kleidi freeze` | Stop all payments |
 | `kleidi recover` | Replace every payment key, using two of three guardians |
 
-Amounts are in stroops: 10000000 is 1 XLM. See [every command](https://github.com/Samped/kleidi/blob/main/docs/cli.md).
+Type amounts as `0.1` or `5xlm`. A whole number without a unit is in stroops: 10000000 is 1 XLM. See [every command](https://github.com/Samped/kleidi/blob/main/docs/cli.md).
 
 ## Keep your keys safe
 

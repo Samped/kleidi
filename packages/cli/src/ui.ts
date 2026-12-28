@@ -6,15 +6,15 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Asset } from "@stellar/stellar-sdk";
 import { Kleidi, LocalKleidi, LocalNetwork, xlm } from "@kleidi/sdk";
 import { requirePayment } from "@kleidi/seller";
+import { secretsPath, setup, tokenSymbol, walletReady } from "./local.ts";
 import { keysHere, readChange, type Change } from "./owner.ts";
 import { newestFirst, paymentRows, purchaseUrl, type Row } from "./payments.ts";
 import { SITE, addLink, knownLink, linkCount, removeLinks } from "./weblink.ts";
-import { dataDir, projectRoot, readJson, resolveNetwork, tokenAddress } from "@kleidi/shared";
+import { readJson } from "@kleidi/shared";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILES = join(HERE, "..", "ui");
@@ -60,10 +60,6 @@ type Backend = {
   reload?(): void;
 };
 
-function secretsPath() {
-  return dataDir(projectRoot());
-}
-
 function liveBackend(): Backend {
   const secrets = secretsPath();
   const state = () => JSON.parse(readFileSync(join(secrets, "wallet.json"), "utf8"));
@@ -74,16 +70,7 @@ function liveBackend(): Backend {
     if (loaded?.stamp !== stamp) loaded = { stamp, wallet: await Kleidi.load() };
     return loaded.wallet;
   };
-  const symbol = () => {
-    const { token, network } = state();
-    const net = resolveNetwork({ network });
-    if (token === Asset.native().contractId(net.passphrase)) return "XLM";
-    try {
-      return token === tokenAddress("usdc", net.name) ? "USDC" : null;
-    } catch {
-      return null;
-    }
-  };
+  const symbol = () => tokenSymbol(state());
   let recipients: string[] = [];
   return {
     mode: "live",
@@ -207,16 +194,6 @@ async function demoBackend(network: LocalNetwork): Promise<Backend> {
   };
 }
 
-function shellQuote(value: string) {
-  return /^[\w./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-/** A wallet whose setup stopped halfway is not ready. Creating it again carries on. */
-function walletReady() {
-  const path = join(secretsPath(), "wallet.json");
-  return existsSync(path) && !readJson<{ setup?: unknown }>(path, {}).setup;
-}
-
 /** The usual signer port, or any free one if another wallet's signer is using it. */
 async function freePort(): Promise<number> {
   for (const wanted of [8787, 0]) {
@@ -230,31 +207,6 @@ async function freePort(): Promise<number> {
     return port;
   }
   throw new Error("no free port for the signer");
-}
-
-/** How to run Kleidi from here, so the page can show commands that work as they are. */
-function setup() {
-  const installed = HERE.split(/[\\/]/).includes("node_modules");
-  const root = join(HERE, "..", "..", "..");
-  // A copied command must act on the wallet this page shows, whatever folder it is run from.
-  const env: Record<string, string> = process.env.KLEIDI_DATA_DIR
-    ? { KLEIDI_DATA_DIR: resolve(process.env.KLEIDI_DATA_DIR) }
-    : { KLEIDI_HOME: resolve(projectRoot()) };
-  const prefix = Object.entries(env).map(([name, value]) => `${name}=${shellQuote(value)}`).join(" ");
-  const custom = process.env.KLEIDI_DATA_DIR || process.env.KLEIDI_HOME;
-  return {
-    installed,
-    root: installed ? null : root,
-    env: prefix,
-    hasWallet: walletReady(),
-    folder: resolve(secretsPath()),
-    cli: `${custom ? `${prefix} ` : ""}${installed ? "npx kleidi" : "npm run cli --"}`,
-    mcp: {
-      command: installed ? "npx" : "npm",
-      args: installed ? ["--no", "kleidi-mcp"] : ["--prefix", root, "run", "--silent", "mcp"],
-      env,
-    },
-  };
 }
 
 function failure(err: any) {

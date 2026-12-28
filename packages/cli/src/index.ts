@@ -2,6 +2,8 @@
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { Kleidi, xlm } from "@kleidi/sdk";
+import { readAmount, showAmount } from "./amount.ts";
+import { readWallet, tokenSymbol } from "./local.ts";
 
 const HELP = `Setup
   kleidi init [options]          create keys, deploy and fund a vault, start the signer
@@ -24,8 +26,9 @@ const HELP = `Setup
                                  open your dashboard, and create a wallet if you have none
                                  (port 4747 if it is free; --demo uses a pretend wallet)
 
-Payments (amounts are in stroops: 10000000 = 1 XLM)
+Payments (amounts: 0.1 or 5xlm, or stroops as a whole number: 10000000 = 1 XLM)
   kleidi status
+  kleidi payments [--limit <n>] [--json]      what this computer paid, newest first
   kleidi check <to> <amount>
   kleidi pay <to> <amount> [requestId]
   kleidi fetch <url> <maxPrice> [requestId]   (x402 or @kleidi/seller)
@@ -33,10 +36,22 @@ Payments (amounts are in stroops: 10000000 = 1 XLM)
   kleidi recover-pending
   kleidi prove <policy> <provider> <requestId>
 
+Look at the rules
+  kleidi limits [--json]
+  kleidi recipients [--json]                  who the agent may pay
+  kleidi lanes [--json]
+
+Agents
+  kleidi agent [--site <url>] [--print]       add the wallet to .mcp.json for Claude Code and others
+                                 (--site lets the agent buy from that site; repeatable)
+
 Owner and guardians
+  kleidi limits [--max-payment <xlm>] [--daily-limit <xlm>]
+  kleidi allow <address...>
+  kleidi disallow <address...>
   kleidi set-policy <maxPayment> <dailyLimit> <recipient...>
       (replaces the whole recipient list; include the pool address to keep deposits)
-  kleidi add-lane [laneId]
+  kleidi add-lane [laneId] [--budget <xlm>]   (default: the next free lane, 20 a day)
   kleidi freeze | unfreeze
   kleidi freeze-conflict
   kleidi recover | cancel-recovery
@@ -93,7 +108,7 @@ Your wallet is ready on ${made.network}.
   Keys       ${made.secrets}
 
 Try a payment of 0.1 XLM:
-  npx kleidi pay ${made.recipients[0]} 1000000
+  npx kleidi pay ${made.recipients[0]} 0.1
 
 Add .secrets to .gitignore. The owner and guardian keys are in that folder too.
 Move them to other devices before the wallet matters to you.`);
@@ -112,11 +127,11 @@ This computer can now pay from your online wallet.
 
   Vault      ${made.vault}
   Can pay    ${made.recipients.join(", ")}
-  Lane       ${made.lane}, up to ${made.budget} stroops a day
+  Lane       ${made.lane}, up to ${showAmount(made.budget, tokenSymbol(made))} a day
   Keys       ${made.secrets}
 
 Try a payment of 0.1 XLM:
-  npx kleidi pay ${made.recipients[0]} 1000000
+  npx kleidi pay ${made.recipients[0]} 0.1
 
 You can delete ${positionals[0]} now. The owner and guardian keys
 stay in your online wallet, so nothing here can change your rules.`);
@@ -165,7 +180,21 @@ async function main() {
     case "stop":
       return print(await (await import("./process.ts")).stopSigner());
     case "add-lane":
-      return print(await (await import("./ops.mjs")).addLane(Number(args[0] ?? 1)));
+      return (await import("./manage.ts")).addLane(args);
+    case "payments":
+      return (await import("./manage.ts")).payments(args);
+    case "recipients":
+      return (await import("./manage.ts")).recipients(args);
+    case "lanes":
+      return (await import("./manage.ts")).lanes(args);
+    case "limits":
+      return (await import("./manage.ts")).limits(args);
+    case "allow":
+      return (await import("./manage.ts")).allow(args, true);
+    case "disallow":
+      return (await import("./manage.ts")).allow(args, false);
+    case "agent":
+      return (await import("./manage.ts")).agent(args);
     case "recover":
       return print(await (await import("./ops.mjs")).guardianRecover());
     case "cancel-recovery":
@@ -183,7 +212,7 @@ async function main() {
       }
       const { setPolicy } = await import("./ops.mjs");
       return print(
-        await setPolicy({ maxPayment: BigInt(maxPayment), dailyLimit: BigInt(dailyLimit), recipients }),
+        await setPolicy({ maxPayment: amountOf(maxPayment), dailyLimit: amountOf(dailyLimit), recipients }),
       );
     }
     case "status":
@@ -198,6 +227,16 @@ async function main() {
       console.log(HELP);
       if (cmd && !["help", "--help", "-h"].includes(cmd)) throw new Error(`unknown command: ${cmd}`);
   }
+}
+
+/** An amount someone typed. A very small one is probably a mistake, so say what it means. */
+function amountOf(text: string): bigint {
+  const symbol = tokenSymbol(readWallet());
+  const value = readAmount(text, symbol);
+  if (symbol && /^\d+$/.test(text) && value > 0n && value < 10_000n) {
+    console.error(`note: ${text} means ${text} stroops, which is ${showAmount(value, symbol)}. For coins, type ${text}${symbol.toLowerCase()}`);
+  }
+  return value;
 }
 
 async function payment(cmd: string, args: string[]) {
@@ -218,12 +257,12 @@ async function payment(cmd: string, args: string[]) {
   const [target, amount, requestId] = args;
   if (!target || !amount) throw new Error(`usage: kleidi ${cmd} <${cmd === "fetch" ? "url" : "to"}> <amount>`);
   if (cmd === "fetch") {
-    const res = await wallet.fetch(target, { maxPrice: BigInt(amount), requestId });
+    const res = await wallet.fetch(target, { maxPrice: amountOf(amount), requestId });
     console.error(`status ${res.status}`);
     return console.log(await res.text());
   }
-  if (cmd === "check") return print(await wallet.check({ to: target, amount: BigInt(amount) }));
-  return print(await wallet.pay({ to: target, amount: BigInt(amount), requestId }));
+  if (cmd === "check") return print(await wallet.check({ to: target, amount: amountOf(amount) }));
+  return print(await wallet.pay({ to: target, amount: amountOf(amount), requestId }));
 }
 
 if (process.argv[2] === "signer") {

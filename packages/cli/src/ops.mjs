@@ -325,6 +325,13 @@ async function existingLanes(wallet) {
   return lanes;
 }
 
+async function freeLane(wallet) {
+  const taken = (await existingLanes(wallet)).map((lane) => lane.laneId);
+  const laneId = [1, 2, 3, 4, 5, 6, 7].find((id) => !taken.includes(id));
+  if (!laneId) throw new Error("a vault can have eight lanes, and this one has them all");
+  return laneId;
+}
+
 const pendingRecoveryPath = join(secrets, "recovery-pending.json");
 
 /**
@@ -458,8 +465,10 @@ export async function setPolicy({ maxPayment, dailyLimit, recipients }) {
 }
 
 /** Add a payment lane with its own fee account, so it can pay at the same time as the others. */
-export async function addLane(laneId = 1, budget = 200000000n) {
+export async function addLane(wanted, budget = 200000000n) {
+  loadOwner(); // before anything is saved: a computer without the owner key cannot add a lane
   const wallet = await client();
+  const laneId = wanted ?? (await freeLane(wallet));
   const feePath = join(secrets, `fee-payer-${laneId}.secret`);
   if (!existsSync(feePath)) writeFileSync(feePath, Keypair.random().secret(), { mode: 0o600 });
   await fund(connect(loadState()), Keypair.fromSecret(readFileSync(feePath, "utf8").trim()).publicKey());
@@ -511,9 +520,9 @@ export function connectionFile(laneId) {
 
 export async function connectComputer(budget) {
   const state = loadState();
-  const taken = (await existingLanes(await client())).map((lane) => lane.laneId);
-  const laneId = [1, 2, 3, 4, 5, 6, 7].find((id) => !taken.includes(id));
-  if (!laneId) throw new Error("a vault can have eight lanes, and this one has them all");
+  const wallet = await client();
+  const taken = (await existingLanes(wallet)).map((lane) => lane.laneId);
+  const laneId = await freeLane(wallet);
   // Saved first: this wallet must not use the new lane, even if we stop halfway.
   saveState({ lanes: (state.lanes ?? taken).filter((id) => id !== laneId) });
   const signer = new KleidiSigner({ dataDir: computerDir(laneId), token: "unused", networkPassphrase: passphrase(), vaultAddress: state.vaultAddress });

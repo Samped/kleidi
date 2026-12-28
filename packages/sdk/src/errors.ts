@@ -17,9 +17,9 @@ export type KleidiErrorCode =
 
 /** What to do about each error. */
 const HINTS: Partial<Record<KleidiErrorCode, string>> = {
-  LIMIT_EXCEEDED: "Pay less, or ask the owner to raise the limit with `kleidi set-policy`.",
+  LIMIT_EXCEEDED: "Pay less, or ask the owner to raise the limit with `kleidi limits`.",
   DAILY_LIMIT_EXCEEDED: "Wait for earlier payments to leave the 24 hour window, or raise the limit.",
-  RECIPIENT_NOT_ALLOWED: "Ask the owner to add the recipient with `kleidi set-policy`.",
+  RECIPIENT_NOT_ALLOWED: "Ask the owner to add the recipient with `kleidi allow <address>`.",
   FROZEN: "The owner can run `kleidi unfreeze` once it is safe.",
   PENDING: "Do not pay again with a new requestId. Wait, run `kleidi recover-pending`, then retry.",
   BAD_KEY: "The signer does not match the vault. Check that it uses the same .secrets folder. If the owner replaced the keys, connect this computer again.",

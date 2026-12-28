@@ -15,7 +15,7 @@ The tools never return keys, but `.secrets` is an ordinary folder. **An agent th
 - Give the agent only the wallet tools, as the examples below do.
 - If it needs a shell or file access, run it under another system user or in a container that cannot see `.secrets`.
 - Use an [online wallet](dashboard.md#use-your-online-wallet-on-a-computer). The computer then gets one payment key and never the owner key.
-- Or move `owner.seed` and the `guardian*.seed` files to other devices. Payments do not need them. Owner commands such as `set-policy` and `recover` do, so run those where the seeds are.
+- Or move `owner.seed` and the `guardian*.seed` files to other devices. Payments do not need them. Owner commands such as `limits --daily-limit`, `allow`, and `recover` do, so run those where the seeds are.
 
 The vault's recipient list and limits are enforced on chain. Set them to what you could afford to lose if the agent is tricked.
 
@@ -34,7 +34,13 @@ To use your real testnet wallet, start the signer with `npx kleidi start`, remov
 
 ## Claude Code and other MCP clients
 
-Most clients accept this configuration. For Claude Code, save it as `.mcp.json`:
+For Claude Code, run this in your project folder. It writes `.mcp.json` for you:
+
+```bash
+npx kleidi agent
+```
+
+Most clients accept the same configuration:
 
 ```json
 {

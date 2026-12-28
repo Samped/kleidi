@@ -26,7 +26,7 @@ try {
 
 | Code | Why | What to do |
 | --- | --- | --- |
-| `RECIPIENT_NOT_ALLOWED` | The address is not on the vault's list | The owner adds it with `kleidi set-policy` |
+| `RECIPIENT_NOT_ALLOWED` | The address is not on the vault's list | The owner adds it with `kleidi allow <address>` |
 | `LIMIT_EXCEEDED` | Over the payment cap, or over a lane's budget today | Pay less, or raise the cap. For a lane budget, wait until midnight UTC or add a lane |
 | `DAILY_LIMIT_EXCEEDED` | Over the 24-hour cap | Wait for earlier payments to drop out, or raise the cap |
 | `FROZEN` | The owner or a recovery froze the vault | See [Freeze and recover](recovery.md) |

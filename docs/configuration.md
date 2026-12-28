@@ -1,6 +1,6 @@
 # Configuration
 
-Amounts are in stroops, except `init` options. 10,000,000 stroops is 1 XLM. In code, `xlm("0.1")` converts for you.
+In code, amounts are in stroops. 10,000,000 stroops is 1 XLM. In code, `xlm("0.1")` converts for you.
 
 ## Choices made at setup
 
@@ -8,9 +8,9 @@ Amounts are in stroops, except `init` options. 10,000,000 stroops is 1 XLM. In c
 
 | Option | Default | Change it later? |
 | --- | --- | --- |
-| `--recipient <address>` (repeatable) | a new test account | Yes, with `set-policy` |
-| `--max-payment <xlm>` | 5 | Yes, with `set-policy` |
-| `--daily-limit <xlm>` | 20 | Yes, with `set-policy` |
+| `--recipient <address>` (repeatable) | a new test account | Yes, with `allow` and `disallow` |
+| `--max-payment <xlm>` | 5 | Yes, with `limits` |
+| `--daily-limit <xlm>` | 20 | Yes, with `limits` |
 | `--lanes <1-8>` | 1 | Add more with `add-lane` |
 | `--port <port>` | 8787 | Yes, edit `signerUrl` in `.secrets/wallet.json` |
 | `--rpc-url <url>` | the network's public server | Yes, see below |
@@ -26,20 +26,22 @@ With a token other than XLM, the seller, the vault, and the wallet must all use 
 ## Limits and recipients
 
 ```bash
-npx kleidi set-policy <maxPayment> <dailyLimit> <recipient...>
+npx kleidi limits --max-payment 5 --daily-limit 20
+npx kleidi allow <address...>
+npx kleidi disallow <address...>
 ```
 
-This replaces the whole recipient list, so include every address you want to keep. The daily limit covers the last 24 hours.
+Each command changes only what you name. The daily limit covers the last 24 hours.
 
 ## Lanes
 
 A lane makes one payment at a time, about 10 seconds each. More lanes let payments run side by side:
 
 ```bash
-npx kleidi add-lane 1
+npx kleidi add-lane --budget 20
 ```
 
-The SDK picks a free lane for you. Each new lane gets its own fee account, funded with test XLM. Each lane also has its own budget per UTC day: the daily limit for lanes made by `init`, and 20 XLM for `add-lane`. The vault's daily limit still covers all lanes together.
+The SDK picks a free lane for you. Each new lane gets its own fee account, funded with test XLM. Each lane also has its own budget per UTC day: the daily limit for lanes made by `init`, and 20 XLM for `add-lane` unless you give `--budget`. The vault's daily limit still covers all lanes together.
 
 ## Use your own RPC server
 

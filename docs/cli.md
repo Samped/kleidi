@@ -6,7 +6,13 @@ npx kleidi <command>
 
 Run it in the folder that holds `.secrets`, or set `KLEIDI_HOME` to that folder. In a clone of the repository, use `npm run cli -- <command>`.
 
-Amounts are in stroops, except the options of `init`. 10,000,000 stroops is 1 XLM or 1 USDC.
+## Amounts
+
+| You type | It means |
+| --- | --- |
+| `0.1`, `5xlm`, or `5usdc` | Coins. The unit must be the wallet's own token |
+| `1000000`, a whole number without a unit | Stroops. 10,000,000 stroops is 1 XLM or 1 USDC |
+| `--daily-limit 20`, or any other option | Coins, always |
 
 ## Set up
 
@@ -26,6 +32,7 @@ Amounts are in stroops, except the options of `init`. 10,000,000 stroops is 1 XL
 | Command | What it does |
 | --- | --- |
 | `status` | Shows the balance, limits, and whether the vault is frozen |
+| `payments` | Lists what this computer paid, newest first. Options: `--limit`, `--json` |
 | `check <to> <amount>` | Tests a payment without making it |
 | `pay <to> <amount> [requestId]` | Pays an approved address |
 | `fetch <url> <maxPrice> [requestId]` | Gets a URL and pays if asked |
@@ -33,18 +40,46 @@ Amounts are in stroops, except the options of `init`. 10,000,000 stroops is 1 XL
 | `recover-pending` | Settles payments whose result was unknown |
 
 ```bash
-npx kleidi pay G... 1000000 order-1001
-npx kleidi fetch https://api.example.com/data 1000000 report-42
+npx kleidi pay G... 0.1 order-1001
+npx kleidi fetch https://api.example.com/data 0.1 report-42
 ```
 
-## Owner
+`payments` knows only what was paid from this folder. The [online dashboard](dashboard.md#your-online-account) shows every payment of the last week, from any computer.
 
-These need `owner.seed` in `.secrets`.
+## Look at the rules
 
 | Command | What it does |
 | --- | --- |
+| `limits` | Shows the most in one payment and in 24 hours, and what is spent |
+| `recipients` | Lists the addresses the agent may pay |
+| `lanes` | Shows each lane's next key fingerprint and daily budget |
+
+Add `--json` to any of them for a script.
+
+## Connect an agent
+
+| Command | What it does |
+| --- | --- |
+| `agent` | Adds the wallet to `.mcp.json` in this folder, for Claude Code and other MCP agents. Other settings in the file stay as they are |
+
+```bash
+npx kleidi agent
+npx kleidi agent --site https://api.example.com
+```
+
+With `--site`, the agent may also buy from that site. Repeat it for more sites. `--print` shows the settings without saving them. See [Connect an agent](agents.md).
+
+## Owner
+
+These need `owner.seed` in `.secrets`. On a computer that uses your online wallet, change the rules in the online dashboard instead.
+
+| Command | What it does |
+| --- | --- |
+| `limits --max-payment <coins> --daily-limit <coins>` | Changes one limit or both. Everything else stays |
+| `allow <address...>` | Adds approved addresses |
+| `disallow <address...>` | Removes them. A wallet keeps at least one |
 | `set-policy <maxPayment> <dailyLimit> <recipient...>` | Replaces your limits and the whole recipient list |
-| `add-lane [laneId]` | Adds a lane, 1 to 7, with its own fee account |
+| `add-lane [laneId]` | Adds a lane with its own fee account. Takes the next free lane, and 20 coins a day, unless you give a number from 1 to 7 or `--budget` |
 | `freeze` | Stops all payments |
 | `unfreeze` | Allows them again |
 | `cancel-recovery` | Stops a recovery during its delay |
@@ -64,4 +99,4 @@ These need `owner.seed` in `.secrets`.
 
 ## Output
 
-Results are JSON on standard output. Errors go to standard error as `CODE: message`, with a hint, and the command exits with status 1. The codes are in [Errors](errors.md).
+Results are JSON on standard output. `payments`, `limits`, `recipients`, `lanes`, and rule changes print plain text unless you add `--json`. Errors go to standard error as `CODE: message`, with a hint, and the command exits with status 1. The codes are in [Errors](errors.md).
