@@ -5,6 +5,7 @@
   "buildCommand": "npm run build:site",
   "outputDirectory": "site/dist",
   "trailingSlash": true,
+  "functions": { "api/relay.js": { "maxDuration": 60 } },
   "headers": [
     {
       "source": "/(.*)",
