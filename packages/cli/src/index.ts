@@ -19,7 +19,7 @@ const HELP = `Setup
   kleidi signer                  run the signer in this terminal
   kleidi ui [--demo] [--port <port>] [--no-open]
                                  open your dashboard, and create a wallet if you have none
-                                 (default port 4747; --demo uses a pretend wallet)
+                                 (port 4747 if it is free; --demo uses a pretend wallet)
 
 Payments (amounts are in stroops: 10000000 = 1 XLM)
   kleidi status
@@ -110,11 +110,11 @@ function openBrowser(url: string) {
 async function runUi(argv: string[]) {
   const { values } = parseArgs({
     args: argv,
-    options: { port: { type: "string", default: "4747" }, demo: { type: "boolean", default: false }, "no-open": { type: "boolean", default: false } },
+    options: { port: { type: "string" }, demo: { type: "boolean", default: false }, "no-open": { type: "boolean", default: false } },
   });
-  if (!/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
+  if (values.port !== undefined && !/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
   const { startUi } = await import("./ui.ts");
-  const ui = await startUi({ port: Number(values.port), demo: values.demo });
+  const ui = await startUi({ port: values.port === undefined ? undefined : Number(values.port), demo: values.demo });
   console.log(`Kleidi dashboard${ui.demo ? " (demo wallet, no real payments)" : ""}
 
   ${ui.url}

@@ -495,11 +495,19 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
       res.end();
     }
   });
-  await new Promise<void>((listening, reject) => {
-    server.once("error", (err: NodeJS.ErrnoException) =>
-      reject(err.code === "EADDRINUSE" ? new Error(`port ${port} is in use; choose another with --port`) : err),
-    );
-    server.listen(port, "127.0.0.1", listening);
+  const listen = (wanted: number) =>
+    new Promise<void>((listening, reject) => {
+      server.once("error", reject);
+      server.listen(wanted, "127.0.0.1", () => {
+        server.off("error", reject);
+        listening();
+      });
+    });
+  await listen(port).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== "EADDRINUSE") throw err;
+    if (opts.port !== undefined) throw new Error(`port ${port} is in use; choose another with --port`);
+    // Often another dashboard, for a different wallet. Any free port will do.
+    return listen(0);
   });
   const { port: actual } = server.address() as { port: number };
   // The part after # is never sent to a server or written to a log.

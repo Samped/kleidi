@@ -111,6 +111,16 @@ assert.deepEqual(real.payments.map((pay) => [pay.requestId, pay.keyHash, pay.kin
 assert.doesNotMatch(JSON.stringify(real), /PRIVATE|SECRET/);
 assert.match((await call("demo-freeze", { frozen: true })).data.error.message, /only the owner/);
 
+// With the usual port taken, another free one is used. A port you ask for is never swapped.
+const first = await startUi();
+const second = await startUi();
+const portOf = (ui) => ui.server.address().port;
+assert.notEqual(portOf(first), portOf(second));
+assert.ok(second.url.includes(`:${portOf(second)}/`));
+await assert.rejects(startUi({ port: portOf(second) }), /is in use; choose another/);
+first.server.close();
+second.server.close();
+
 server.close();
 server.closeAllConnections();
 rmSync(home, { recursive: true });

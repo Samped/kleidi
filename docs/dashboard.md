@@ -29,7 +29,7 @@ It answers only on your own computer and loads nothing from other sites.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--port <port>` | 4747 | Port to use |
+| `--port <port>` | 4747, or any free port if that one is in use | Port to use |
 | `--no-open` | off | Do not open the browser |
 | `--demo` | off | Use the demo wallet even if you have a real one |
 
