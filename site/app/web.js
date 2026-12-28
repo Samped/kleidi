@@ -278,21 +278,21 @@ function gate(name, ...children) {
 const randomHash = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** One real input under a row of boxes, so typing, pasting and filling in from a message all work. */
+/** How many digits the login service puts in a code. Supabase: Email OTP length. */
+const CODE_LENGTH = 8;
+
 function codeBoxes(onChange) {
   const input = h("input", { id: "code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "24", "aria-label": "Code from the email", spellcheck: "false" });
   const row = h("div", { class: "slots" }, input);
   const base = randomHash();
   const draw = () => {
     const value = input.value;
-    // Codes have 6 to 10 digits, depending on how the login service is set up.
-    const count = Math.max(6, value.length);
     row.classList.toggle("has", value.length > 0);
-    row.classList.toggle("many", count > 6);
-    row.replaceChildren(input, ...Array.from({ length: count }, (_, i) =>
-      h("span", { class: `${value[i] ? "full" : ""}${i === Math.min(value.length, count - 1) ? " next" : ""}`, "aria-hidden": "true" }, value[i] ?? "")));
+    row.replaceChildren(input, ...Array.from({ length: CODE_LENGTH }, (_, i) =>
+      h("span", { class: `${value[i] ? "full" : ""}${i === Math.min(value.length, CODE_LENGTH - 1) ? " next" : ""}`, "aria-hidden": "true" }, value[i] ?? "")));
   };
   input.addEventListener("input", () => {
-    input.value = input.value.replace(/\D/g, "").slice(0, 10);
+    input.value = input.value.replace(/\D/g, "").slice(0, CODE_LENGTH);
     row.classList.remove("wrong");
     draw();
     input.focus();
@@ -305,6 +305,8 @@ function codeBoxes(onChange) {
       }).join(""));
     }
     onChange();
+    // The last digit logs in by itself.
+    if (input.value.length === CODE_LENGTH) input.form.requestSubmit();
   });
   // Typing always adds at the end, where the marked box is.
   for (const name of ["focus", "click"]) input.addEventListener(name, () => input.setSelectionRange(input.value.length, input.value.length));
@@ -357,10 +359,6 @@ function showCode(address, sent) {
     let left = account.testing ? 3 : 60;
     again.disabled = true;
     const tick = () => {
-  if (online.lockWhenIdle()) {
-    forms = {};
-    computer = {};
-  }
       again.disabled = left > 0;
       again.textContent = left > 0 ? `Send a new code in ${left}s` : "Send a new code";
       if (left-- > 0 && again.isConnected) setTimeout(tick, 1000);
@@ -373,10 +371,11 @@ function showCode(address, sent) {
     test,
     h("form", { novalidate: true, onsubmit: (event) => {
       event.preventDefault();
-      const value = code.input.value.replace(/\s/g, "");
+      if (enter.disabled) return;
+      const { value } = code.input;
       problem.textContent = "";
-      if (!/^\d{6,10}$/.test(value)) {
-        problem.textContent = "Enter the whole code from the email.";
+      if (value.length !== CODE_LENGTH) {
+        problem.textContent = `Enter all ${CODE_LENGTH} digits from the email.`;
         return code.input.focus();
       }
       busy(enter, "Checking", async () => {
@@ -1078,6 +1077,10 @@ async function go() {
 }
 
 const tick = () => {
+  if (online.lockWhenIdle()) {
+    forms = {};
+    computer = {};
+  }
   if (document.hidden || !vault) return;
   update(session);
   checkComputer();

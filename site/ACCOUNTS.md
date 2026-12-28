@@ -23,6 +23,8 @@ In **Authentication**, open the email templates. For both **Confirm sign up** (n
 1. Set the subject to `Your Kleidi code`.
 2. Replace the whole body with [email.html](email.html). Keep `{{ .Token }}`: Supabase puts the code there.
 
+The login page expects 8 digits. If you change the **Email OTP length** in Supabase, change `CODE_LENGTH` in [app/web.js](app/web.js) too.
+
 The logo in the email loads from the website, so publish the website first.
 
 ## 4. Tell the website where it is

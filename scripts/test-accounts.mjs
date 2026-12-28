@@ -22,7 +22,7 @@ export function testAccounts({ lifetime = 3600 } = {}) {
       if (!/^\S+@\S+\.\S+$/.test(email)) return [400, { error_code: "validation_failed", msg: "Unable to validate email address: invalid format" }];
       const last = codes.get(email);
       if (last && Date.now() - last.at < 2000) return [429, { error_code: "over_email_send_rate_limit", msg: "slow down" }];
-      const code = String(randomInt(1_000_000)).padStart(6, "0");
+      const code = String(randomInt(100_000_000)).padStart(8, "0");
       codes.set(email, { code, at: Date.now() });
       return [200, { test_code: code }];
     }
