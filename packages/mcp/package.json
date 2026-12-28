@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "MCP server that gives an AI agent a Stellar wallet it can use but not control",
   "keywords": [
     "kleidi",
@@ -42,7 +42,7 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/sdk": "0.1.1",
+    "@kleidi/sdk": "0.1.2",
     "@modelcontextprotocol/server": "2.6.0",
     "zod": "4.6.7"
   }

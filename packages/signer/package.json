@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/signer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local ML-DSA-65 signer for a Kleidi vault",
   "keywords": [
     "kleidi",
@@ -43,8 +43,8 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.1",
-    "@kleidi/shared": "0.1.1",
+    "@kleidi/encoding": "0.1.2",
+    "@kleidi/shared": "0.1.2",
     "@noble/post-quantum": "0.8.1"
   }
 }

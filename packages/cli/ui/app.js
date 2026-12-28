@@ -21,7 +21,15 @@ function h(tag, props = {}, ...children) {
 // ---------- access ----------
 
 /** The terminal link carries the access key after #. Keep it for this tab and clear the address bar. */
-function takeKey() {
+async function takeKey() {
+  // The browser was opened with a ticket that works once. Trade it for the key.
+  const ticket = /^#open=([0-9a-f]+)$/.exec(location.hash)?.[1];
+  if (ticket) {
+    history.replaceState(null, "", "#wallet");
+    const data = await api("open", { ticket }).catch(() => null);
+    if (data) sessionStorage.setItem("kleidi-key", data.key);
+    return;
+  }
   const match = /^#key=([0-9a-f]+)$/.exec(location.hash);
   if (!match) return;
   sessionStorage.setItem("kleidi-key", match[1]);
@@ -340,11 +348,11 @@ function tryView() {
 
 function connectView() {
   const { setup } = wallet;
-  const real = !setup.hasWallet && h("li", {}, h("h3", {}, "Create your wallet"), h("p", {}, "This makes the keys, sets up a vault on Stellar testnet and adds test money. It takes a minute or two."),
+  const real = !setup.hasWallet && h("li", {}, h("h3", {}, "Create your wallet"), h("p", {}, "Use the button at the top of this page, or run this. It makes the keys, sets up a vault on Stellar testnet and adds test money."),
     code("Terminal", `${setup.cli} init`));
   const install = (names) => setup.installed
     ? h("li", {}, h("h3", {}, "Install"), code("Terminal", `npm install ${names}`))
-    : h("li", {}, h("h3", {}, "Work inside this repository for now"), h("p", {}, "The packages are not on npm yet. Save your file anywhere in this folder and they will be found."), code("Folder", setup.root));
+    : h("li", {}, h("h3", {}, "Work inside this repository"), h("p", {}, "This dashboard runs from the source code. Save your file anywhere in this folder and the packages will be found. In your own project, install them from npm."), code("Folder", setup.root));
   const money = wallet.symbol === "USDC" ? "usdc" : "xlm";
   const first = wallet.mode === "live" ? wallet.recipients[0] : "G...";
   const guides = {
@@ -483,6 +491,23 @@ async function busy(button, label, task, onError) {
   }
 }
 
+let createError;
+async function createWallet(event) {
+  event.target.disabled = true;
+  createError = undefined;
+  const made = api("create", {});
+  const watch = setInterval(refreshWallet, 1000);
+  try {
+    await made;
+    toast("Your wallet is ready");
+  } catch (err) {
+    createError = err;
+  } finally {
+    clearInterval(watch);
+    await refresh(true);
+  }
+}
+
 let noticesShown;
 function notices() {
   const list = [];
@@ -490,8 +515,11 @@ function notices() {
     list.push(h("div", { class: "notice bad" }, h("p", {}, `${lastError.message} ${lastError.hint ?? ""}`)));
   } else if (wallet) {
     if (wallet.mode === "demo") {
-      list.push(h("div", { class: "notice" }, h("p", {}, "Demo wallet with sample payments. No real money moves. ", wallet.setup.hasWallet ? "Start the dashboard without --demo to see your own." : "For your own testnet wallet, run "),
-        !wallet.setup.hasWallet && h("code", {}, `${wallet.setup.cli} init`), !wallet.setup.hasWallet && copyButton("Copy", `${wallet.setup.cli} init`, "Command")));
+      list.push(h("div", { class: "notice" }, h("p", {}, wallet.setup.creating ? `Creating your wallet. ${wallet.setup.creating}. This takes a minute or two.`
+        : wallet.setup.canCreate ? `This is a demo wallet with sample payments. Create your own to see your balance, payments and keys here. It is free, uses test money, and saves its keys in ${wallet.setup.folder}.`
+          : "Demo wallet with sample payments. No real money moves. Start the dashboard without --demo to use your own."),
+        wallet.setup.canCreate && h("button", { type: "button", class: "btn main", onclick: createWallet }, createError ? "Try again" : "Create my wallet")));
+      if (createError) list.push(h("div", { class: "notice bad" }, h("p", {}, `The wallet is not finished. ${createError.message} Trying again carries on from there.`)));
     }
     if (!wallet.signerOnline) {
       const start = h("button", { type: "button", class: "btn", onclick: () => busy(start, "Starting", async () => { await api("signer", {}); await refresh(true); }) }, "Start the signer");
@@ -569,13 +597,13 @@ async function refresh(fresh = false) {
   await refreshChain(fresh);
 }
 
-takeKey();
-addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#key=")) {
-    takeKey();
+addEventListener("hashchange", async () => {
+  if (/^#(key|open)=/.test(location.hash)) {
+    await takeKey();
     refresh();
   } else render();
 });
+await takeKey();
 refresh();
 // Payments are read from this computer, so they can be checked often. Stellar is asked less.
 setInterval(() => document.hidden || refreshWallet(), 4000);

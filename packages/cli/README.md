@@ -26,7 +26,7 @@ npx kleidi init
 npx kleidi ui
 ```
 
-`init` creates the keys, deploys your vault on Stellar testnet, adds test money, and starts the signer. `ui` opens the dashboard. The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for.
+`init` creates the keys, deploys your vault on Stellar testnet, adds test money, and starts the signer. `ui` opens your dashboard in the browser, where you can watch the balance, payments, keys, and limits. You can also skip `init` and click **Create my wallet** there. The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for.
 
 Then pay from code:
 
@@ -44,7 +44,7 @@ await wallet.pay({ to: "G...", amount: xlm("0.1"), requestId: "order-1001" });
 | Command | What it does |
 | --- | --- |
 | `kleidi init` | Create and fund a wallet |
-| `kleidi ui` | Open the dashboard. Add `--demo` to look around without a wallet |
+| `kleidi ui` | Open your dashboard, and create a wallet if you have none. Add `--demo` to look around without a wallet |
 | `kleidi status` | Show the balance and limits |
 | `kleidi pay <address> <amount> [requestId]` | Pay an approved address |
 | `kleidi fetch <url> <maxPrice> [requestId]` | Get a URL, and pay if it asks |

@@ -37,7 +37,7 @@ const amount = z
   .describe("Whole number of stroops. 10000000 stroops is 1 XLM, so 0.1 XLM is 1000000.");
 
 function createServer() {
-  const server = new McpServer({ name: "kleidi", version: "0.1.1" });
+  const server = new McpServer({ name: "kleidi", version: "0.1.2" });
 
   server.registerTool(
     "wallet_status",

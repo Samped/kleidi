@@ -1,6 +1,7 @@
 /**
  * The dashboard: a page on this computer that shows the wallet and can make payments.
- * It can do what an agent can do, and no more. Owner actions stay on the command line.
+ * It can create a wallet where there is none. After that it can do what an agent can do, and no
+ * more: owner actions stay on the command line.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -238,6 +239,27 @@ function shellQuote(value: string) {
   return /^[\w./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+/** A wallet whose setup stopped halfway is not ready. Creating it again carries on. */
+function walletReady() {
+  const path = join(secretsPath(), "wallet.json");
+  return existsSync(path) && !readJson<{ setup?: unknown }>(path, {}).setup;
+}
+
+/** The usual signer port, or any free one if another wallet's signer is using it. */
+async function freePort(): Promise<number> {
+  for (const wanted of [8787, 0]) {
+    const probe = createServer();
+    const port = await new Promise<number | null>((done) => {
+      probe.once("error", () => done(null));
+      probe.listen(wanted, "127.0.0.1", () => done((probe.address() as { port: number }).port));
+    });
+    if (port === null) continue;
+    await new Promise((done) => probe.close(done));
+    return port;
+  }
+  throw new Error("no free port for the signer");
+}
+
 /** How to run Kleidi from here, so the page can show commands that work as they are. */
 function setup() {
   const installed = HERE.split(/[\\/]/).includes("node_modules");
@@ -252,7 +274,8 @@ function setup() {
     installed,
     root: installed ? null : root,
     env: prefix,
-    hasWallet: existsSync(join(secretsPath(), "wallet.json")),
+    hasWallet: walletReady(),
+    folder: resolve(secretsPath()),
     cli: `${custom ? `${prefix} ` : ""}${installed ? "npx kleidi" : "npm run cli --"}`,
     mcp: {
       command: installed ? "npx" : "npm",
@@ -296,10 +319,14 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
   const demoNetwork = new LocalNetwork();
   const demo = await demoBackend(demoNetwork);
   let live: Backend | undefined;
+  /** Set while the page is creating a wallet: what it is doing now. */
+  let creating: string | undefined;
+  /** One-time tickets that open the page, so the real key never appears in a command. */
+  const tickets = new Map<string, number>();
   let cache: { from: Backend; at: number; chain: Promise<Chain> } | undefined;
 
   const backend = () => {
-    if (opts.demo || !setup().hasWallet) return demo;
+    if (opts.demo || creating || !walletReady()) return demo;
     return (live ??= liveBackend());
   };
   /** The public Stellar server is slow and limits requests, so several page loads share one read. */
@@ -324,7 +351,7 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
         ...current.about(),
         signerOnline: await current.signerOnline(),
         payments: current.payments().slice(0, 200),
-        setup: setup(),
+        setup: { ...setup(), creating, canCreate: !opts.demo && !creating && !walletReady() },
       };
     },
     "GET /api/chain": () => chain(false),
@@ -368,6 +395,31 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
       };
     },
     "POST /api/settle": async () => (await backend().settle?.()) ?? { recovered: false },
+    "POST /api/create": async () => {
+      if (opts.demo) throw new Error("start the dashboard without --demo to create a wallet");
+      if (creating) throw new Error("the wallet is already being created");
+      if (walletReady()) throw new Error("this folder already has a wallet");
+      creating = "Starting";
+      try {
+        const { init } = await import("./init.ts");
+        await init({
+          recipients: [],
+          maxPayment: xlm("5"),
+          dailyLimit: xlm("20"),
+          recoveryDelay: 15,
+          lanes: 1,
+          port: await freePort(),
+          log: (message) => (creating = message),
+        });
+        creating = "Starting the signer";
+        const { startSigner } = await import("./process.ts");
+        // The wallet is ready even if this fails. The page then offers to start the signer.
+        await startSigner().catch(() => undefined);
+      } finally {
+        creating = undefined;
+      }
+      return { ok: true };
+    },
     "POST /api/signer": async () => {
       if (backend().mode === "demo") return { running: true };
       const { startSigner } = await import("./process.ts");
@@ -404,6 +456,15 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
         return send(res, 403, { error: { code: "FORBIDDEN", message: "open the page with the link from the terminal" } });
       }
       const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (path === "/api/open" && req.method === "POST") {
+        const { ticket } = await readBody(req);
+        const until = tickets.get(ticket);
+        tickets.delete(ticket);
+        if (!until || until < Date.now()) {
+          return send(res, 401, { error: { code: "LOCKED", message: "open the page with the link from the terminal" } });
+        }
+        return send(res, 200, { key: token });
+      }
       if (path.startsWith("/api/")) {
         const given = Buffer.from(String(req.headers["x-kleidi-ui"] ?? ""));
         const expected = Buffer.from(token);
@@ -442,5 +503,11 @@ export async function startUi(opts: { port?: number; demo?: boolean } = {}) {
   });
   const { port: actual } = server.address() as { port: number };
   // The part after # is never sent to a server or written to a log.
-  return { server, token, demo: backend().mode === "demo", url: `http://127.0.0.1:${actual}/#key=${token}` };
+  const base = `http://127.0.0.1:${actual}/`;
+  const ticketUrl = () => {
+    const ticket = randomBytes(24).toString("hex");
+    tickets.set(ticket, Date.now() + 60_000);
+    return `${base}#open=${ticket}`;
+  };
+  return { server, token, demo: backend().mode === "demo", url: `${base}#key=${token}`, ticketUrl };
 }

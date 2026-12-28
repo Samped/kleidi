@@ -115,7 +115,7 @@ npm init -y && npm pkg set type=module
 npm pkg set overrides.axios=1.23.0
 npm install kleidi @kleidi/sdk
 npx kleidi init   # creates keys, deploys a vault, adds test funds, starts the signer
-npx kleidi ui     # opens the dashboard
+npx kleidi ui     # opens your dashboard in the browser
 ```
 
 The `overrides` line replaces an old version of `axios` that the Stellar SDK asks for and `npm audit` warns about. Run it before you install.
@@ -207,13 +207,13 @@ npm run demo             # a guided demo at http://127.0.0.1:8788
 
 ## Project status
 
-Kleidi is a **testnet preview**, version 0.1.1.
+Kleidi is a **testnet preview**, version 0.1.2.
 
 | Area | Status |
 | --- | --- |
 | Network | Stellar testnet. Mainnet is blocked in code |
 | Independent security audit | Not done. Required before use with real funds |
-| npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.1 |
+| npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.2 |
 | Private pool and passport | Experimental. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
 
 ## License

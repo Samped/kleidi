@@ -16,7 +16,7 @@ Amounts are in stroops, except the options of `init`. 10,000,000 stroops is 1 XL
 | `start` | Runs the signer in the background |
 | `stop` | Stops it |
 | `signer` | Runs the signer in this terminal, so you can see its log |
-| `ui` | Opens the [dashboard](dashboard.md). Options: `--port`, `--demo` |
+| `ui` | Opens the [dashboard](dashboard.md). It can also create your wallet. Options: `--port`, `--demo`, `--no-open` |
 
 `init` has options for limits, recipients, the token, and more. They are listed in [Configuration](configuration.md#choices-made-at-setup).
 

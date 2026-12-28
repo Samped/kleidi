@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/pool",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Private pool notes and withdraw proofs for Kleidi",
   "keywords": [
     "kleidi",
@@ -36,8 +36,8 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/passport": "0.1.1",
-    "@kleidi/shared": "0.1.1",
+    "@kleidi/passport": "0.1.2",
+    "@kleidi/shared": "0.1.2",
     "snarkjs": "0.8.1"
   }
 }

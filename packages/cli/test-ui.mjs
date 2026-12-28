@@ -8,7 +8,7 @@ const home = mkdtempSync(join(tmpdir(), "kleidi ui'")); // a folder name that ne
 process.env.KLEIDI_HOME = home;
 delete process.env.KLEIDI_DATA_DIR;
 const { startUi } = await import("./src/ui.ts");
-const { server, token, url } = await startUi({ port: 0 });
+const { server, token, url, ticketUrl } = await startUi({ port: 0 });
 const { port } = server.address();
 const base = `http://127.0.0.1:${port}`;
 const call = async (path, body, key = token) => {
@@ -34,6 +34,14 @@ assert.equal((await call("pay", { to: "weather-api", amount: "1", requestId: "x"
 assert.equal(await withHost("evil.example"), 403);
 assert.equal(await withHost(`localhost:${port}`), 200);
 
+// The browser is opened with a ticket, which works once.
+const [, ticket] = ticketUrl().split("#open=");
+const trade = (value) => fetch(`${base}/api/open`, { method: "POST", body: JSON.stringify({ ticket: value }) });
+assert.notEqual(ticket, token);
+assert.deepEqual(await (await trade(ticket)).json(), { key: token });
+assert.equal((await trade(ticket)).status, 401);
+assert.equal((await trade("made-up")).status, 401);
+
 // The page and its files, and nothing else.
 const page = await fetch(base);
 assert.match(await page.text(), /<title>Kleidi wallet/);
@@ -48,6 +56,8 @@ for (const file of ["../package.json", "%2e%2e/package.json", ".secrets/wallet.j
 // The demo wallet follows the rules.
 const before = (await call("wallet")).data;
 assert.equal(before.mode, "demo");
+assert.equal(before.setup.canCreate, true);
+assert.equal(before.setup.folder, join(home, ".secrets"));
 assert.match(before.setup.cli, /^KLEIDI_HOME='.*'\\''.*' npm run cli --$/);
 const chain = (await call("chain")).data;
 const paid = await call("pay", { to: "weather-api", amount: "0.5", requestId: "one" });
@@ -76,6 +86,9 @@ assert.equal((await call("wallet")).data.payments.length, before.payments.length
 // A real wallet takes over as soon as it exists. Its private parts stay out of the page.
 const secrets = join(home, ".secrets");
 mkdirSync(join(secrets, "signer"), { recursive: true });
+writeFileSync(join(secrets, "wallet.json"), JSON.stringify({ setup: { funded: false } }));
+assert.equal((await call("wallet")).data.mode, "demo", "a half-made wallet is not shown as ready");
+assert.equal((await call("wallet")).data.setup.canCreate, true);
 const address = "CDXKUISV5VMUH552IVGMVORKHSFIVJWVW3N556LNKWJUWQQCQLZ5OZSN";
 writeFileSync(join(secrets, "signer.token"), "TOP-SECRET-TOKEN");
 writeFileSync(join(secrets, "wallet.json"), JSON.stringify({
@@ -90,6 +103,8 @@ writeFileSync(join(secrets, "signer", "records.json"), JSON.stringify({
 }));
 const real = (await call("wallet")).data;
 assert.equal(real.mode, "live");
+assert.equal(real.setup.canCreate, false);
+assert.match((await call("create", {})).data.error.message, /already has a wallet/);
 assert.equal(real.symbol, "USDC");
 assert.equal(real.signerOnline, false);
 assert.deepEqual(real.payments.map((pay) => [pay.requestId, pay.keyHash, pay.kind]), [["b", "aa", "purchase"], ["a", undefined, "direct"]]);

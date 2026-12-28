@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { Kleidi, xlm } from "@kleidi/sdk";
 
@@ -16,8 +17,9 @@ const HELP = `Setup
       --no-start                 do not start the signer
   kleidi start | stop            run or stop the signer in the background
   kleidi signer                  run the signer in this terminal
-  kleidi ui [--demo] [--port <port>]
-                                 open the dashboard (default port 4747; --demo uses a pretend wallet)
+  kleidi ui [--demo] [--port <port>] [--no-open]
+                                 open your dashboard, and create a wallet if you have none
+                                 (default port 4747; --demo uses a pretend wallet)
 
 Payments (amounts are in stroops: 10000000 = 1 XLM)
   kleidi status
@@ -94,10 +96,21 @@ Add .secrets to .gitignore. The owner and guardian keys are in that folder too.
 Move them to other devices before the wallet matters to you.`);
 }
 
+/** Open a link in the default browser. Failing is fine, because the link is printed as well. */
+function openBrowser(url: string) {
+  const { platform, env } = process;
+  if (env.SSH_CONNECTION || (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY)) return;
+  const [command, args] =
+    platform === "darwin" ? ["open", [url]] : platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
+  const child = spawn(command as string, args as string[], { stdio: "ignore", detached: true });
+  child.on("error", () => undefined);
+  child.unref();
+}
+
 async function runUi(argv: string[]) {
   const { values } = parseArgs({
     args: argv,
-    options: { port: { type: "string", default: "4747" }, demo: { type: "boolean", default: false } },
+    options: { port: { type: "string", default: "4747" }, demo: { type: "boolean", default: false }, "no-open": { type: "boolean", default: false } },
   });
   if (!/^\d+$/.test(values.port)) throw new Error("--port must be a whole number");
   const { startUi } = await import("./ui.ts");
@@ -106,8 +119,9 @@ async function runUi(argv: string[]) {
 
   ${ui.url}
 
-Open this link in your browser. Keep it private: it can make payments within your limits.
-Press Ctrl+C to stop.`);
+Your browser should open by itself. If not, open this link. Keep it private: it can make
+payments within your limits. Press Ctrl+C to stop.`);
+  if (!values["no-open"] && process.stdout.isTTY) openBrowser(ui.ticketUrl());
   await new Promise((resolve) => ui.server.on("close", resolve));
 }
 

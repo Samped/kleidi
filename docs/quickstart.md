@@ -22,6 +22,8 @@ It ends by printing the vault address and who the wallet may pay. By default tha
 npx kleidi init --recipient G... --max-payment 1 --daily-limit 10
 ```
 
+Prefer to click? Run `npx kleidi ui` instead of `init` and choose **Create my wallet** in the [dashboard](dashboard.md).
+
 Keys are saved in `.secrets`. Add that folder to `.gitignore` before you commit anything.
 
 ## 2. Make a payment
@@ -44,7 +46,7 @@ console.log("paid", payment.hash);
 node pay.js <an address the wallet may pay>
 ```
 
-To see the payment, run `npx kleidi ui` and open the link it prints. The [dashboard](dashboard.md) can also make payments and write the code for you.
+To see the payment, run `npx kleidi ui`. It opens the [dashboard](dashboard.md) in your browser. The dashboard can also make payments and write the code for you.
 
 `requestId` is your own name for the payment. Reuse it when you retry, and the payment cannot happen twice. If you leave it out, every call is a new payment.
 

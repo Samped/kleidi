@@ -1,6 +1,6 @@
 {
   "name": "kleidi",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Quantum-resistant wallet for AI agents on Stellar. Changes its key after every payment",
   "keywords": [
     "kleidi",
@@ -45,11 +45,11 @@
     "ui"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.1",
-    "@kleidi/sdk": "0.1.1",
-    "@kleidi/seller": "0.1.1",
-    "@kleidi/shared": "0.1.1",
-    "@kleidi/signer": "0.1.1",
+    "@kleidi/encoding": "0.1.2",
+    "@kleidi/sdk": "0.1.2",
+    "@kleidi/seller": "0.1.2",
+    "@kleidi/shared": "0.1.2",
+    "@kleidi/signer": "0.1.2",
     "@noble/post-quantum": "0.8.1",
     "@stellar/stellar-sdk": "17.5.0"
   }

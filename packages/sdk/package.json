@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Let code and AI agents pay on Stellar, within limits a smart contract enforces",
   "keywords": [
     "kleidi",
@@ -43,12 +43,12 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.1",
-    "@kleidi/shared": "0.1.1",
+    "@kleidi/encoding": "0.1.2",
+    "@kleidi/shared": "0.1.2",
     "@stellar/stellar-sdk": "17.5.0"
   },
   "peerDependencies": {
-    "@kleidi/passport": "0.1.1"
+    "@kleidi/passport": "0.1.2"
   },
   "peerDependenciesMeta": {
     "@kleidi/passport": {

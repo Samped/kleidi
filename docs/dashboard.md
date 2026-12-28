@@ -1,14 +1,14 @@
 # Dashboard
 
-See your wallet, make test payments, and copy code that already has your details in it.
+Watch your balance, payments, keys, and limits, make test payments, and copy code that already has your details in it.
 
 ```bash
 npx kleidi ui
 ```
 
-Open the link it prints. In a clone of this repository, use `npm run ui`.
+Your browser opens by itself. If it does not, open the link in the terminal. In a clone of this repository, use `npm run ui`.
 
-No wallet yet? The dashboard starts with a demo wallet, so you can look around without keys or internet. Once you run `init`, it switches to the real one. To see the demo when you already have a wallet, use `npx kleidi ui --demo`.
+No wallet yet? The dashboard starts with a demo wallet, so you can look around without keys or internet. Click **Create my wallet** to make your own. It uses test money and the same defaults as `npx kleidi init`: up to 5 XLM per payment, 20 XLM a day, and one new test account it may pay. The keys are saved in `.secrets` in the folder where you started the dashboard. To choose your own limits, run `init` with [options](configuration.md#choices-made-at-setup) instead. To see the demo when you already have a wallet, use `npx kleidi ui --demo`.
 
 | Page | What it does |
 | --- | --- |
@@ -30,6 +30,7 @@ It answers only on your own computer and loads nothing from other sites.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--port <port>` | 4747 | Port to use |
+| `--no-open` | off | Do not open the browser |
 | `--demo` | off | Use the demo wallet even if you have a real one |
 
 Payments made before the signer recorded times show "Earlier". Restart an older signer to get times for new ones.

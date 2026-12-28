@@ -9,11 +9,10 @@ Kleidi is a wallet for AI agents on Stellar. The money sits in a contract, calle
 ## Try it now
 
 ```bash
-npx kleidi init
 npx kleidi ui
 ```
 
-The first command makes a wallet with test money. The second opens a [dashboard](dashboard.md) where you can make a payment and copy the code for it. The [quickstart](quickstart.md) explains each step.
+Your own [dashboard](dashboard.md) opens in the browser. Click **Create my wallet** to get a wallet with test money. Then make a payment, watch your keys change, and copy the code for your agent. The [quickstart](quickstart.md) explains each step.
 
 ## Find your guide
 

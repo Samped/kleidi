@@ -32,7 +32,7 @@ nav a[aria-current]{color:var(--ink);border-bottom-color:var(--brass)}
 .network{margin-left:auto;font:13px var(--mono);color:var(--soft)}
 
 .notice{background:#211c0b;color:#ffe69a;border-bottom:1px solid #4a3e12;padding:8px max(var(--gutter),(100% - 1240px)/2);display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}
-.notice p{flex:1 1 320px}
+.notice p{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}
 .notice code{font-family:var(--mono);font-size:14px;font-weight:600}
 .notice.bad{background:#2b1115;color:#ffc2ca;border-color:#5e2029}
 .loading{padding:80px var(--gutter);color:var(--soft)}

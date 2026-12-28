@@ -1,6 +1,6 @@
 {
   "name": "@kleidi/passport",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Zero-knowledge agent passports for Kleidi",
   "keywords": [
     "kleidi",
@@ -35,8 +35,8 @@
     "dist"
   ],
   "dependencies": {
-    "@kleidi/encoding": "0.1.1",
-    "@kleidi/shared": "0.1.1",
+    "@kleidi/encoding": "0.1.2",
+    "@kleidi/shared": "0.1.2",
     "@stellar/stellar-sdk": "17.5.0",
     "circomlibjs": "0.1.7",
     "snarkjs": "0.8.1"
