@@ -5,10 +5,11 @@
 
 import { controlsView } from "../controls.js";
 import { keySvg, miniKey } from "../key.js";
-import { ago, busy, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "../shared.js";
+import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "../shared.js";
 import * as account from "./account.js";
 import { contractBytes, findTransfers, inTurn, loadProof, loadVault, range, windows } from "./chain.js";
 import * as device from "./device.js";
+import { INSTALL, guides, payCode, tabs } from "./integrate.js";
 import * as online from "./online.js";
 
 const $ = (id) => document.getElementById(id);
@@ -446,8 +447,12 @@ function showCreate(why = "") {
 }
 
 async function saveRecovery(address) {
-  const url = URL.createObjectURL(new Blob([await online.recoveryFile(address)], { type: "application/json" }));
-  h("a", { href: url, download: `kleidi-recovery-${address.slice(0, 5)}-${address.slice(-5)}.json` }).click();
+  download(`kleidi-recovery-${address.slice(0, 5)}-${address.slice(-5)}.json`, await online.recoveryFile(address));
+}
+
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  h("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
@@ -477,7 +482,8 @@ function unlockBox(what) {
   const fail = (err) => { problem.textContent = err.message; };
   const el = h("div", { class: "new help" });
   const opened = async () => {
-    forms = {};
+    // What was typed before the wallet asked for its password is still there.
+    forms = { pay: forms.pay, integrate: forms.integrate };
     await checkComputer();
     toast("Wallet unlocked");
   };
@@ -630,7 +636,7 @@ function showAccount() {
 
 // ---------- pages ----------
 
-const VIEWS = { wallet: ["Wallet", walletView], payments: ["Payments", paymentsView], pay: ["Pay", payView], keys: ["Keys", keysView], controls: ["Controls", rulesView] };
+const VIEWS = { wallet: ["Wallet", walletView], payments: ["Payments", paymentsView], keys: ["Keys", keysView], integrate: ["Integrate", integrateView], controls: ["Controls", rulesView] };
 const link = (view) => `#${vault.address}/${view}`;
 
 function row(item) {
@@ -675,12 +681,17 @@ function paymentsView() {
   const all = newest();
   const out = all.filter((item) => item.out);
   const sum = (items) => amount(items.reduce((total, item) => total + BigInt(item.amount), 0n));
-  return page("Payments", "Open any payment to see its receipt.",
+  const history = h("section", { class: account.user() ? "band flush" : "band" }, h("div", { class: "wrap" },
+    h("div", { class: "head" }, h(account.user() ? "h2" : "h1", {}, account.user() ? "Payments so far" : "Payments"), h("p", { class: "soft" }, "Open one to see its receipt.")),
     h("dl", { class: "stats" }, [["Paid out", sum(out)], ["Payments", String(out.length)], ["Added", sum(all.filter((item) => !item.out))]].map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
     list(all, "No payments in the last week."),
     !complete && all.length > 0 && h("p", { class: "note" }, "Still looking for older payments…"),
     h("p", { class: "note" }, "Stellar’s public server keeps about a week of payments. This browser remembers the ones it has seen, until you log out. For older ones, ",
-      h("a", { href: `https://stellar.expert/explorer/testnet/contract/${vault.address}`, rel: "noreferrer" }, "see the vault on stellar.expert"), "."));
+      h("a", { href: `https://stellar.expert/explorer/testnet/contract/${vault.address}`, rel: "noreferrer" }, "see the vault on stellar.expert"), ".")));
+  if (!account.user()) return [history];
+  forms.pay ??= payForm();
+  forms.pay.update();
+  return [forms.pay.el, history];
 }
 
 function keysView() {
@@ -832,66 +843,191 @@ function signerSwitch() {
   };
 }
 
-function payView() {
-  if (!computer.online) {
-    const locked = () => page("Pay", "Pay an approved address, or buy from an API.", connectHelp("make payments"));
-    return online.has(vault.address) ? (forms.lockedPay ??= locked()) : locked();
-  }
-  forms.pay ??= payForm();
-  return forms.pay;
-}
-
+/** Pay or buy, with the same thing as code beside it. */
 function payForm() {
-  const units = vault.symbol ?? "units";
-  const start = vault.symbol ? "0.1" : "";
   const { address, symbol } = vault;
+  const units = symbol ?? "units";
+  const first = symbol ? "0.1" : "";
+  let buying = false;
+  let as = "Terminal";
   const result = h("div", { "aria-live": "polite" });
   const show = (kind, title, ...rest) => result.replaceChildren(h("div", { class: `result ${kind}` }, h("h3", {}, title), ...rest.filter(Boolean)));
-  const fail = (err) => show(["PENDING", "NOT_DELIVERED", "NOT_RUNNING"].includes(err.code) ? "wait" : "bad", err.code && err.code !== "UNKNOWN" ? err.code : "That did not work", h("p", {}, err.message), err.hint && h("p", {}, err.hint));
-  const good = (input) => {
-    const fine = parseAmount(input.value, symbol) > 0n;
-    input.setAttribute("aria-invalid", String(!fine));
-    if (!fine) input.focus();
-    return fine;
+  const fail = (err) => {
+    const waiting = ["PENDING", "NOT_DELIVERED", "NOT_RUNNING"].includes(err.code);
+    show(waiting ? "wait" : "bad", err.code && err.code !== "UNKNOWN" ? err.code : "That did not work", h("p", {}, err.message),
+      err.code === "RECIPIENT_NOT_ALLOWED" ? h("p", {}, h("a", { href: `#${address}/controls` }, "Approve the address in Controls")) : err.hint && h("p", {}, err.hint),
+      waiting && h("p", {}, "Keep the same request ID when you try again, so you cannot pay twice."));
   };
 
-  const to = field("Pay to", null, { id: "to", class: "mono", value: vault.recipients[0] ?? "", list: "approved" });
-  const sum = field(`Amount in ${units}`, null, { id: "amount", inputmode: "decimal", value: start });
-  const id = field("Request ID", "Your own name for this payment. The same ID is never paid twice.", { id: "request", class: "mono", value: newId() });
-  const pay = h("button", { class: "btn main" }, "Pay");
-  const check = h("button", { type: "button", class: "btn", onclick: () => good(sum.input) && busy(check, "Checking", async () => {
-    await send(address, "check", { to: to.input.value, amount: sum.input.value });
-    show("ok", "This payment would go through", h("p", {}, "Nothing was paid."));
-  }, fail) }, "Check only");
-  const payment = h("form", { novalidate: true, onsubmit: (event) => {
-    event.preventDefault();
-    if (!good(sum.input)) return;
-    busy(pay, "Paying", async () => {
-      const paid = await send(address, "pay", { to: to.input.value, amount: sum.input.value, requestId: id.input.value });
-      show("ok", `Paid ${sum.input.value} ${units}`, h("p", {}, `Key ${paid.step + 1} on lane ${paid.laneId} signed it and is now used up.`), h("p", {}, h("a", { href: `#${address}/receipt/${paid.txHash}` }, "See the receipt")));
-      id.input.value = newId();
-      await checkComputer();
-      update(session);
-    }, fail);
-  } }, h("h2", {}, "Pay an address"), to.el, h("datalist", { id: "approved" }, vault.recipients.map((item) => h("option", { value: item }))), sum.el, id.el, h("div", { class: "row" }, pay, check));
-
+  const to = field("Pay to", null, { id: "to", class: "mono", value: vault.recipients[0] ?? "" });
+  const chips = h("div", { class: "chips" });
   const url = field("Address of the paid API", "Any seller that uses x402 or @kleidi/seller. Its address must be on your approved list.", { id: "url", class: "mono", inputmode: "url", placeholder: "https://" });
-  const max = field(`Pay at most, in ${units}`, "If the price is higher, nothing is paid.", { id: "max", inputmode: "decimal", value: start });
-  const buyId = field("Request ID", null, { id: "buy-request", class: "mono", value: newId() });
-  const buy = h("button", { class: "btn main" }, "Buy");
-  const purchase = h("form", { novalidate: true, onsubmit: (event) => {
-    event.preventDefault();
-    if (!good(max.input)) return;
-    busy(buy, "Buying", async () => {
-      const got = await ask(address, "fetch", { url: url.input.value.trim(), maxPrice: max.input.value, requestId: buyId.input.value }, (title, text) => show("wait", title, h("p", {}, text)));
-      show(got.status < 400 ? "ok" : "bad", got.txHash ? `Paid ${formatAmount(got.amount, symbol)} ${units} and got status ${got.status}` : `Status ${got.status}. Nothing was paid`,
-        h("pre", { tabindex: "0" }, got.body || "(empty reply)"), got.truncated && h("p", { class: "soft" }, "The reply is longer than shown."));
-      buyId.input.value = newId();
-      await checkComputer();
-      update(session);
+  const sum = field(`Amount in ${units}`, null, { id: "amount", inputmode: "decimal", value: first });
+  const max = field(`Pay at most, in ${units}`, "If the price is higher, nothing is paid.", { id: "max", inputmode: "decimal", value: first });
+  const id = field("Request ID", "Your own name for this payment. The same ID is never paid twice from here.", { id: "request", class: "mono", value: newId() });
+  const go = h("button", { class: "btn main" });
+  const check = h("button", { type: "button", class: "btn", onclick: () => run(check, "Checking", async () => {
+    await send(address, "check", { to: to.input.value.trim(), amount: sum.input.value });
+    show("ok", "This payment would go through", h("p", {}, "Nothing was paid."));
+  }) }, "Check only");
+
+  async function pay() {
+    const paid = await send(address, "pay", { to: to.input.value.trim(), amount: sum.input.value, requestId: id.input.value });
+    show("ok", `Paid ${sum.input.value} ${units}`, h("p", {}, `Key ${paid.step + 1} on lane ${paid.laneId} signed it and is now used up.`), h("p", {}, h("a", { href: `#${address}/receipt/${paid.txHash}` }, "See the receipt")));
+  }
+  async function buy() {
+    const got = await ask(address, "fetch", { url: url.input.value.trim(), maxPrice: max.input.value, requestId: id.input.value }, (title, text) => show("wait", title, h("p", {}, text)));
+    show(got.status < 400 ? "ok" : "bad", got.txHash ? `Paid ${formatAmount(got.amount, symbol)} ${units} and got status ${got.status}` : `Status ${got.status}. Nothing was paid`,
+      h("pre", { tabindex: "0" }, got.body || "(empty reply)"), got.truncated && h("p", { class: "soft" }, "The reply is longer than shown."),
+      got.txHash && h("p", {}, h("a", { href: `#${address}/receipt/${got.txHash}` }, "See the receipt")));
+  }
+  /** Do it if the keys are here. If not, say what is needed in the same place. */
+  async function run(button, label, task, after) {
+    const typed = (buying ? max : sum).input;
+    if (!(parseAmount(typed.value, symbol) > 0n)) return typed.focus();
+    if (buying && !url.input.value.trim()) return url.input.focus();
+    if (!computer.online) {
+      result.replaceChildren(connectHelp("make payments"));
+      return result.querySelector("input:not([hidden])")?.focus();
+    }
+    result.replaceChildren();
+    go.disabled = check.disabled = true;
+    await busy(button, label, async () => {
+      await task();
+      after?.();
     }, fail);
-  } }, h("h2", {}, "Buy from an API"), url.el, max.el, buyId.el, h("div", { class: "row" }, buy));
-  return page("Pay", "Each payment is signed with a new key, and the vault checks every rule first.", h("div", {}, result), h("div", { class: "work" }, payment, purchase));
+    go.disabled = check.disabled = false;
+    draw();
+    await checkComputer();
+    update(session);
+  }
+
+  const sample = codeBox("", "");
+  const kind = tabs(["Pay an address", "Buy from an API"], (name) => {
+    buying = name !== "Pay an address";
+    result.replaceChildren();
+    draw();
+  });
+  const shape = tabs(["Terminal", "Node.js", "AI agent"], (name) => {
+    as = name;
+    draw();
+  });
+  const form = h("form", { novalidate: true, onsubmit: (event) => {
+    event.preventDefault();
+    if (!go.disabled) run(go, buying ? "Buying" : "Paying", buying ? buy : pay, () => { id.input.value = newId(); });
+  } }, to.el, chips, url.el, sum.el, max.el, id.el, h("div", { class: "row" }, go, check));
+
+  function draw() {
+    to.el.hidden = chips.hidden = sum.el.hidden = check.hidden = buying;
+    url.el.hidden = max.el.hidden = !buying;
+    const typed = (buying ? max : sum).input;
+    typed.setAttribute("aria-invalid", String(!(parseAmount(typed.value, symbol) > 0n)));
+    if (!go.disabled) go.textContent = `${buying ? "Buy for up to" : "Pay"} ${typed.value || "0"} ${units}`;
+    const [name, source] = payCode({ buying, to: to.input.value.trim(), url: url.input.value.trim(), amount: typed.value.trim(), requestId: id.input.value.trim(), symbol })[as];
+    sample.set(source, name, as !== "Node.js");
+  }
+  form.addEventListener("input", draw);
+  let approved;
+  const el = h("section", { class: "band" }, h("div", { class: "wrap" },
+    h("div", { class: "intro" }, h("h1", {}, "Payments"), h("p", { class: "soft" }, "Pay from here, or copy the code and pay from your own program. Each payment is signed with a new key, and the vault checks every rule first.")),
+    h("div", { class: "work" }, h("div", {}, kind.el, form),
+      h("div", {}, result, shape.el, sample, h("p", { class: "note" }, "To run the code, your computer needs this wallet. ", h("a", { href: `#${address}/integrate` }, "Set it up in Integrate"), ".")))));
+  kind.choose("Pay an address");
+  shape.choose("Terminal");
+  return {
+    el,
+    update() {
+      // The wallet was unlocked or connected, so the request for it can go.
+      if (computer.online && result.querySelector(".help")) result.replaceChildren();
+      if (approved === vault.recipients.join()) return;
+      approved = vault.recipients.join();
+      if (!to.input.value) to.input.value = vault.recipients[0] ?? "";
+      chips.replaceChildren(...vault.recipients.filter((item) => item !== vault.pool).slice(0, 6).map((item) =>
+        h("button", { type: "button", title: item, onclick: () => { to.input.value = item; draw(); } }, short(item))));
+      draw();
+    },
+  };
+}
+
+/** Use the wallet from a terminal, from code, or from an AI agent. */
+function integrateView() {
+  forms.integrate ??= integrate();
+  forms.integrate.update();
+  return [forms.integrate.el];
+}
+
+function integrate() {
+  const { address, symbol } = vault;
+  const units = symbol ?? "units";
+  const own = online.has(address);
+  const place = h("div");
+  const others = h("div");
+  const command = codeBox("Terminal", "");
+  const nameOfFile = (lane) => `kleidi-connection-${address.slice(0, 5)}-${lane}.json`;
+  const setCommand = (lane) => command.set(`npx kleidi connect ~/Downloads/${nameOfFile(lane)}\n`);
+  const saveFile = (file) => {
+    download(nameOfFile(file.lane), JSON.stringify(file, null, 2));
+    setCommand(file.lane);
+  };
+
+  const budget = field(`Most this computer may spend a day, in ${units}`, "It also counts towards the wallet’s own daily limit.", { id: "computer-budget", inputmode: "decimal", value: symbol ? "5" : "" });
+  const problem = h("p", { class: "warn", role: "alert" });
+  const said = h("p", { class: "soft", role: "status" });
+  const make = h("button", { class: "btn main" }, "Download the connection file");
+  const form = h("form", { novalidate: true, onsubmit: (event) => {
+    event.preventDefault();
+    problem.textContent = "";
+    if (!(parseAmount(budget.input.value, symbol) > 0n)) {
+      problem.textContent = "Enter an amount above zero.";
+      return budget.input.focus();
+    }
+    said.textContent = "Adding a payment lane for your computer. This takes up to half a minute.";
+    busy(make, "Working", async () => {
+      const file = await online.call(address, "connect", { budget: budget.input.value.trim() });
+      saveFile(file);
+      said.textContent = "Downloaded. Keep it private, and delete it when your computer is connected.";
+      const next = await loadVault(address);
+      if (vault?.address === address) vault = next;
+      await checkComputer();
+    }, (err) => {
+      said.textContent = "";
+      problem.textContent = `${err.message} ${err.hint ?? ""}`;
+    });
+  } }, budget.el, problem, h("div", { class: "row" }, make), said);
+
+  const item = (title, ...rest) => h("li", {}, h("h3", {}, title), ...rest);
+  const soft = (text) => h("p", { class: "soft" }, text);
+  const setup = own
+    ? h("ol", { class: "steps" },
+      item("Install Kleidi", soft("You need Node.js 22 or newer. This makes a new folder for your project."), codeBox("Terminal", INSTALL)),
+      item("Get a key for this computer", soft("Your computer gets its own payment key and daily budget for this same wallet. The owner keys stay here, so nothing on that computer can change your rules."), place, others),
+      item("Connect", soft("Run this in the project folder. Change the path if your browser saved the file somewhere else."), command))
+    : h("ol", { class: "steps" },
+      item("Use the folder that has this wallet", soft("Its keys are on your computer, in the folder where you made it. Open a terminal there and install the packages."), codeBox("Terminal", "npm install kleidi @kleidi/sdk @kleidi/mcp\nnpx kleidi start\n")));
+
+  const steps = h("ol", { class: "steps" });
+  const all = guides({ to: vault.recipients[0] ?? "G...", symbol, own, links: { controls: `#${address}/controls`, payments: `#${address}/payments` } });
+  const kinds = tabs(Object.keys(all), (name) => steps.replaceChildren(...all[name]));
+  kinds.choose("Claude");
+  setCommand(1);
+  let shownLock;
+  return {
+    el: h("section", { class: "band" }, h("div", { class: "wrap" },
+      h("div", { class: "intro" }, h("h1", {}, "Integrate"), h("p", { class: "soft" }, "Use this wallet from your terminal, your own code, or an AI agent like Claude. Every payment shows up here.")),
+      h("div", { class: "narrow" }, h("h2", {}, "Set up your computer"), setup, h("h2", {}, "Use it"), kinds.el, steps))),
+    update() {
+      if (!own) return;
+      const open = !!computer.online;
+      if (shownLock !== open) place.replaceChildren(open ? form : unlockBox("connect a computer"));
+      shownLock = open;
+      const lanes = (computer.wallet?.computers ?? []).map((id) => vault.lanes.find((lane) => lane.id === id)).filter(Boolean);
+      form.hidden = vault.lanes.length >= 8;
+      others.replaceChildren(...(lanes.length ? [h("h4", {}, "Computers with a key"), h("ul", { class: "who" }, lanes.map((lane) => {
+        const again = h("button", { type: "button", class: "quiet", onclick: () => busy(again, "Working", async () => saveFile(await online.call(address, "connect", { lane: lane.id }))) }, "Download the file again");
+        return h("li", {}, h("span", {}, `Lane ${lane.id}, ${amount(lane.spentToday, false)} of ${amount(lane.budget)} used today`), again);
+      })), h("p", { class: "note" }, "Use each file on one computer only. To cut off every computer, choose Replace the keys in ", h("a", { href: `#${address}/controls` }, "Controls"), ".")] : []));
+    },
+  };
 }
 
 /** What a purchase brought back, or a way to collect it. */
@@ -974,6 +1110,8 @@ function render() {
   if (!vault) return;
   const [address, view = "wallet", detail] = location.hash.slice(1).split("/");
   if (address !== vault.address) return;
+  // Paying was a page of its own before.
+  if (view === "pay") return location.replace(link("payments"));
   const known = Object.hasOwn(VIEWS, view) ? view : "wallet";
   const receipt = view === "receipt" && /^[0-9a-f]{64}$/.test(detail ?? "");
   const current = receipt ? "payments" : known;
@@ -995,7 +1133,8 @@ function render() {
   ].filter(Boolean));
   const parts = receipt ? receiptView(detail) : VIEWS[known][1]();
   // A form that is already on the page stays where it is, with its focus.
-  if (moved || parts.length !== main.children.length || parts.some((part, i) => part !== main.children[i])) main.replaceChildren(...parts);
+  if (moved || parts.length !== main.children.length) main.replaceChildren(...parts);
+  else parts.forEach((part, i) => part !== main.children[i] && main.children[i].replaceWith(part));
   if (moved) scrollTo(0, 0);
 }
 

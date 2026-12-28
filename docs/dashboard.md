@@ -52,7 +52,22 @@ Choose a wallet password and click **Create my wallet**. There is nothing to ins
 - **Watching needs only your login.** To pay or change something, unlock the wallet with its password. It locks again when you close the page, or after 30 minutes without use.
 - Purchases online work with public `https` addresses.
 
-An agent on your computer needs a wallet on your computer. Make that one with `npx kleidi ui`.
+Open **Payments** to pay an address or buy from an API. The same payment is written as a command, as code, and as a message for an AI agent.
+
+### Use your online wallet on a computer
+
+Open **Integrate** to use the same wallet from a terminal, your own code, or an agent such as Claude. Choose how much that computer may spend a day, download the connection file, and run:
+
+```bash
+npx kleidi connect ~/Downloads/kleidi-connection-....json
+```
+
+This adds a [lane](configuration.md#lanes) to your vault with its own key, budget, and fee account. The website and the computer can pay at the same time.
+
+- **The owner and guardian keys are not in the file.** The computer can only pay addresses you approved, up to its daily budget.
+- **Keep the file private,** use it on one computer, and delete it when you are connected.
+- **To cut off every computer,** use **Replace the keys** in Controls. Then download new files for the ones you still want.
+- Use different request IDs on the website and on each computer. Each one remembers only the payments it made.
 
 ### Link a wallet you have
 

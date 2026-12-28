@@ -3,7 +3,7 @@
 
 import { changeLines, controlsView } from "./controls.js";
 import { keySvg, miniKey } from "./key.js";
-import { ago, busy, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "./shared.js";
+import { ago, busy, codeBox, copy, field, formatAmount, h, newId, parseAmount, short, toast } from "./shared.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("main");
@@ -55,32 +55,6 @@ const amount = (raw) => formatAmount(raw, wallet.symbol);
 const parse = (text) => parseAmount(text, wallet.symbol);
 const copyButton = (label, text, name, cls = "btn") =>
   h("button", { type: "button", class: cls, onclick: () => copy(typeof text === "function" ? text() : text, name) }, label);
-
-// ---------- code ----------
-
-function paint(source) {
-  const out = [];
-  let last = 0;
-  const rule = /(\/\/[^\n]*|(?<=^|\n)#[^\n]*)|("(?:[^"\\\n]|\\.)*")|\b(import|from|const|await|new|export|return)\b/g;
-  for (const match of source.matchAll(rule)) {
-    out.push(source.slice(last, match.index));
-    out.push(h("span", { class: match[1] ? "c" : match[2] ? "s" : "w" }, match[0]));
-    last = match.index + match[0].length;
-  }
-  out.push(source.slice(last));
-  return out;
-}
-
-function code(name, source) {
-  let current = source;
-  const pre = h("pre", { tabindex: "0" }, paint(source));
-  const el = h("div", { class: "code" }, h("header", {}, h("span", {}, name), copyButton("Copy", () => current, name, "quiet")), pre);
-  el.set = (next) => {
-    current = next;
-    pre.replaceChildren(...paint(next));
-  };
-  return el;
-}
 
 // ---------- wallet ----------
 
@@ -218,7 +192,7 @@ function tryView() {
     show("ok", "This payment would go through", h("p", {}, "Nothing was paid."));
   }) }, "Check only");
   const result = h("div", { "aria-live": "polite" });
-  const sample = code("pay.js", "");
+  const sample = codeBox("pay.js", "");
   const tabs = h("div", { class: "seg" }, [["pay", "Pay an address"], ["buy", "Buy from an API"]].map(([key, label]) =>
     h("button", { type: "button", "data-mode": key, onclick: () => { mode = key; result.replaceChildren(); draw(); } }, label)));
   const form = h("form", { novalidate: true, onsubmit: (event) => {
@@ -292,37 +266,37 @@ function tryView() {
 function connectView() {
   const { setup } = wallet;
   const real = !setup.hasWallet && h("li", {}, h("h3", {}, "Create your wallet"), h("p", {}, "Use the button at the top of this page, or run this. It makes the keys, sets up a vault on Stellar testnet and adds test money."),
-    code("Terminal", `${setup.cli} init`));
+    codeBox("Terminal", `${setup.cli} init`));
   const install = (names) => setup.installed
-    ? h("li", {}, h("h3", {}, "Install"), code("Terminal", `npm install ${names}`))
-    : h("li", {}, h("h3", {}, "Work inside this repository"), h("p", {}, "This dashboard runs from the source code. Save your file anywhere in this folder and the packages will be found. In your own project, install them from npm."), code("Folder", setup.root));
+    ? h("li", {}, h("h3", {}, "Install"), codeBox("Terminal", `npm install ${names}`))
+    : h("li", {}, h("h3", {}, "Work inside this repository"), h("p", {}, "This dashboard runs from the source code. Save your file anywhere in this folder and the packages will be found. In your own project, install them from npm."), codeBox("Folder", setup.root));
   const money = wallet.symbol === "USDC" ? "usdc" : "xlm";
   const first = wallet.mode === "live" ? wallet.recipients[0] : "G...";
   const guides = {
     "AI agent": [
       real,
       h("li", {}, h("h3", {}, "Add the wallet to your agent"), h("p", {}, "This works with any MCP client. For Claude Code, save it as .mcp.json in your project."),
-        code(".mcp.json", JSON.stringify({ mcpServers: { kleidi: setup.mcp } }, null, 2))),
+        codeBox(".mcp.json", JSON.stringify({ mcpServers: { kleidi: setup.mcp } }, null, 2))),
       h("li", {}, h("h3", {}, "Ask it to pay"), h("p", {}, "It gets four tools: see the wallet, check a payment, pay, and read a receipt. It has no tool to change your rules."),
-        code("Message to your agent", `Check my Kleidi wallet, then pay 0.1 ${wallet.symbol ?? "XLM"} to ${wallet.mode === "live" ? first : "an address on my approved list"}. Use the request ID order-1001.`)),
+        codeBox("Message to your agent", `Check my Kleidi wallet, then pay 0.1 ${wallet.symbol ?? "XLM"} to ${wallet.mode === "live" ? first : "an address on my approved list"}. Use the request ID order-1001.`)),
       h("li", {}, h("h3", {}, "Keep the owner keys away from it"), h("p", {}, "An agent that can run commands or read files on this computer can also read your .secrets folder. Before the wallet matters to you, move the owner and guardian keys to another device.")),
     ],
     "Node.js": [
       real, install("@kleidi/sdk"),
-      h("li", {}, h("h3", {}, "Pay"), code("pay.js", `import { Kleidi, ${money} } from "@kleidi/sdk";\n\nconst wallet = await Kleidi.load();\n\ntry {\n  const payment = await wallet.pay({\n    to: "${first}",\n    amount: ${money}("0.1"),\n    requestId: "order-1001", // the same ID is never paid twice\n  });\n  console.log("paid", payment.hash);\n} catch (err) {\n  console.error(err.code, err.message, err.hint);\n}\n`)),
-      h("li", {}, h("h3", {}, "Or buy from a paid API"), code("buy.js", `import { Kleidi, ${money} } from "@kleidi/sdk";\n\nconst wallet = await Kleidi.load();\nconst response = await wallet.fetch("https://api.example.com/data", {\n  maxPrice: ${money}("0.1"),\n  requestId: "report-42",\n});\nconsole.log(await response.json());\n`)),
-      h("li", {}, h("h3", {}, "Run it with this wallet"), code("Terminal", `${setup.env} node pay.js`)),
+      h("li", {}, h("h3", {}, "Pay"), codeBox("pay.js", `import { Kleidi, ${money} } from "@kleidi/sdk";\n\nconst wallet = await Kleidi.load();\n\ntry {\n  const payment = await wallet.pay({\n    to: "${first}",\n    amount: ${money}("0.1"),\n    requestId: "order-1001", // the same ID is never paid twice\n  });\n  console.log("paid", payment.hash);\n} catch (err) {\n  console.error(err.code, err.message, err.hint);\n}\n`)),
+      h("li", {}, h("h3", {}, "Or buy from a paid API"), codeBox("buy.js", `import { Kleidi, ${money} } from "@kleidi/sdk";\n\nconst wallet = await Kleidi.load();\nconst response = await wallet.fetch("https://api.example.com/data", {\n  maxPrice: ${money}("0.1"),\n  requestId: "report-42",\n});\nconsole.log(await response.json());\n`)),
+      h("li", {}, h("h3", {}, "Run it with this wallet"), codeBox("Terminal", `${setup.env} node pay.js`)),
     ],
     "Charge for your API": [
       install("@kleidi/seller express"),
       h("li", {}, h("h3", {}, "Put a price on a route"), h("p", {}, "Kleidi wallets and x402 wallets can both pay it. Your server holds no keys, only the address that gets paid."),
-        code("server.js", `import express from "express";\nimport { requirePayment, usdc } from "@kleidi/seller";\n\nconst app = express();\nconst paywall = requirePayment({\n  price: usdc("0.1"),\n  token: "usdc",\n  recipient: "G...", // your address\n});\n\napp.get("/data", paywall, (req, res) => {\n  res.json({ data: "paid content", transaction: req.payment.txHash });\n});\n\napp.listen(3000);\n`)),
+        codeBox("server.js", `import express from "express";\nimport { requirePayment, usdc } from "@kleidi/seller";\n\nconst app = express();\nconst paywall = requirePayment({\n  price: usdc("0.1"),\n  token: "usdc",\n  recipient: "G...", // your address\n});\n\napp.get("/data", paywall, (req, res) => {\n  res.json({ data: "paid content", transaction: req.payment.txHash });\n});\n\napp.listen(3000);\n`)),
       h("li", {}, h("h3", {}, "Before real buyers arrive"), h("p", {}, "Your address needs a USDC trustline. Set secret and store as well, so a restart does not lose a purchase. The sellers guide in docs shows how.")),
     ],
     "Unit tests": [
       install("@kleidi/sdk"),
       h("li", {}, h("h3", {}, "Use a pretend wallet"), h("p", {}, "It has the same methods and rules, and needs no keys or internet."),
-        code("wallet.test.js", `import { LocalKleidi, xlm } from "@kleidi/sdk";\n\nconst wallet = new LocalKleidi({ recipients: ["shop"], maxPayment: xlm("1") });\n\nawait wallet.pay({ to: "shop", amount: xlm("0.5"), requestId: "a" }); // works\n\nwallet.setFrozen(true);\nawait wallet.pay({ to: "shop", amount: xlm("0.5") }); // throws FROZEN\n`)),
+        codeBox("wallet.test.js", `import { LocalKleidi, xlm } from "@kleidi/sdk";\n\nconst wallet = new LocalKleidi({ recipients: ["shop"], maxPayment: xlm("1") });\n\nawait wallet.pay({ to: "shop", amount: xlm("0.5"), requestId: "a" }); // works\n\nwallet.setFrozen(true);\nawait wallet.pay({ to: "shop", amount: xlm("0.5") }); // throws FROZEN\n`)),
     ],
   };
   const steps = h("ol", { class: "steps" });

@@ -81,3 +81,32 @@ export async function busy(button, label, task, onError) {
     if (button.textContent === label) button.textContent = before;
   }
 }
+
+/** Colour the comments, texts and keywords of some code. */
+function paint(source) {
+  const out = [];
+  let last = 0;
+  const rule = /(\/\/[^\n]*|(?<=^|\n)#[^\n]*)|("(?:[^"\\\n]|\\.)*")|\b(import|from|const|await|new|export|return)\b/g;
+  for (const match of source.matchAll(rule)) {
+    out.push(source.slice(last, match.index));
+    out.push(h("span", { class: match[1] ? "c" : match[2] ? "s" : "w" }, match[0]));
+    last = match.index + match[0].length;
+  }
+  out.push(source.slice(last));
+  return out;
+}
+
+/** Code with a button to copy it. `set` shows something else. `wrap` is for sentences. */
+export function codeBox(name, source, wrap) {
+  let current = source;
+  const title = h("span", {}, name);
+  const pre = h("pre", { tabindex: "0" }, paint(source));
+  const el = h("div", { class: wrap ? "code full" : "code" }, h("header", {}, title, h("button", { type: "button", class: "quiet", onclick: () => copy(current, title.textContent) }, "Copy")), pre);
+  el.set = (next, newName, wrapped) => {
+    current = next;
+    if (newName) title.textContent = newName;
+    if (wrapped !== undefined) el.classList.toggle("full", wrapped);
+    pre.replaceChildren(...paint(next));
+  };
+  return el;
+}
