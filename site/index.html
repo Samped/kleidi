@@ -54,7 +54,7 @@
     <ol class="says" id="says">
       <li><h3>This key signs one payment</h3><p>It uses ML-DSA-65, a signature standard built to resist quantum computers.</p></li>
       <li><h3>Your limits are checked</h3><p>Address, amount, and 24-hour total. The contract does this, so your agent can’t switch it off.</p></li>
-      <li><h3>The key is retired</h3><p>The contract records its fingerprint and refuses it from then on.</p></li>
+      <li><h3>The key is retired</h3><p>The contract moves on to the next key and refuses this one from then on.</p></li>
       <li><h3>The next key is already locked in</h3><p>Each payment also signs the next key’s fingerprint, so nobody can swap in their own.</p></li>
     </ol>
   <p class="more"><a href="docs/limits.html">See every rule and its error in the docs</a></p>

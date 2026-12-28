@@ -134,6 +134,12 @@ export async function payX402(
     const why =
       (settled?.errorMessage || settled?.errorReason || readPaymentRequired(res)?.error)?.slice(0, 200) ||
       `status ${res.status}`;
+    if (!hash && why.includes("fee_exceeds_maximum")) {
+      throw new KleidiError(
+        "PAYMENT_NOT_ACCEPTED",
+        `nothing was paid: this vault's network fee is above the seller's limit. Vaults made with Kleidi 0.1.2 or earlier cost more, so create a new one to buy from x402 sellers (${why})`,
+      );
+    }
     throw new KleidiError(
       "PAYMENT_NOT_ACCEPTED",
       hash ? `paid in ${hash}, but the seller refused it: ${why}` : `the seller refused the payment: ${why}`,

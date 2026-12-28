@@ -14,7 +14,7 @@ await wallet.pay({ to: "G...", amount: usdc("0.1"), requestId: "order-1001" });
 2. **The signer signs.** It uses the lane's current key. One signature covers the payment and the fingerprint of the next key.
 3. **The fee account sends** the transaction to Stellar and pays the network fee.
 4. **The vault checks** the key, your limits, and the signature.
-5. **The vault changes the key.** It records the used key, and from now on accepts only the next one.
+5. **The vault changes the key.** From now on it accepts only the next one.
 6. **Stellar moves the money.** If any check fails, nothing moves and the key stays the same.
 
 Most payments take 5 to 15 seconds.

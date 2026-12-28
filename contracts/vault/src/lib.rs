@@ -138,23 +138,23 @@ fn bump(env: &Env) {
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
 }
 
-/// Record a used key by its hash, so checking a key costs one read no matter how many
-/// payments the lane has made. Rent for this entry is the largest part of a payment's fee,
-/// so the key is the bare hash and the value packs the lane (top byte) with the step.
+/// Record a used key by its hash. The vault accepts only a lane's current key at its current
+/// step, so a used key is dead with or without this. The record is a second check, which refuses a
+/// recent key as the next one. It is temporary, about an hour on testnet, because permanent
+/// records pay rent that would push a payment above the fee x402 facilitators accept.
+/// The value packs the lane (top byte) with the step.
 fn retire_key(env: &Env, lane_id: u32, lane: &LaneState) {
     let value = ((lane_id as u64) << 56) | lane.step;
-    let store = env.storage().persistent();
-    store.set(&lane.key_hash, &value);
-    store.extend_ttl(&lane.key_hash, TTL_THRESHOLD, TTL_EXTEND);
+    env.storage().temporary().set(&lane.key_hash, &value);
 }
 
-/// The lane and step an old key was used at, if it was ever used.
+/// The lane and step a recently retired key was used at.
 fn old_key(env: &Env, hash: &BytesN<32>) -> Option<(u32, u64)> {
-    let value: u64 = env.storage().persistent().get(hash)?;
+    let value: u64 = env.storage().temporary().get(hash)?;
     Some(((value >> 56) as u32, value & 0x00ff_ffff_ffff_ffff))
 }
 
-/// The step an old key was used at, if this lane ever used it.
+/// The step a recently retired key was used at, if this lane used it.
 fn old_key_step(env: &Env, lane_id: u32, hash: &BytesN<32>) -> Option<u64> {
     old_key(env, hash).and_then(|(lane, step)| (lane == lane_id).then_some(step))
 }
