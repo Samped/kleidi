@@ -23,7 +23,7 @@
   <div class="say">
     <h1>The agent wallet that changes its key after every payment</h1>
     <p>Kleidi is a quantum-resistant vault on Stellar. A new post-quantum key signs each payment, and the contract retires it the moment it’s used. Steal a used key and you get nothing. We call it the Enigma principle.</p>
-    <div class="run"><span class="p" aria-hidden="true">$</span><code>npx kleidi ui</code><button type="button" class="quiet" id="copy-start" aria-label="Copy: npx kleidi ui">copy</button></div>
+    <div class="run"><span class="p" aria-hidden="true">$</span><code>npm install @kleidi/sdk</code><button type="button" class="quiet" id="copy-start" aria-label="Copy: npm install @kleidi/sdk">copy</button></div>
   </div>
   <div class="show" id="show">
     <div class="keyart" id="key"></div>
@@ -108,9 +108,9 @@
   <div>
     <p><a class="btn" href="app/index.html">Create my wallet</a></p>
     <p class="after">Your keys are locked with a password only you know before they are saved to your account. We can’t read them.</p>
-    <h3 class="or">Or run it on your computer</h3>
+    <h3 class="or">Or build with the SDK</h3>
     <ol class="code cmds" id="cmds"></ol>
-    <p class="after">Use this to connect your agent. You need Node.js 22 or newer. Your keys stay on your computer.</p>
+    <p class="after">This makes a wallet on your computer that your code can use. You need Node.js 22 or newer. Your keys stay on your computer.</p>
   </div>
 </div></section>
 </main>

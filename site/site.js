@@ -377,7 +377,7 @@ for (const name of Object.keys(samples)) {
   tab.addEventListener("click", () => show(name));
   $("tabs").append(tab);
 }
-$("copy-start").addEventListener("click", () => copy("npx kleidi ui"));
+$("copy-start").addEventListener("click", () => copy("npm install @kleidi/sdk"));
 const copyCode = el("button", "copy", "copy");
 copyCode.type = "button";
 copyCode.addEventListener("click", () => copy(samples[current]));
@@ -385,8 +385,10 @@ $("tabs").append(copyCode);
 show("Pay");
 
 for (const [what, command] of [
-  ["make a folder for your wallet", "mkdir my-agent && cd my-agent"],
-  ["create your wallet", "npx kleidi ui"],
+  ["make a folder for your project", "mkdir my-agent && cd my-agent"],
+  ["set it up for modern JavaScript", "npm init -y && npm pkg set type=module"],
+  ["install the SDK and the command line", "npm install kleidi @kleidi/sdk"],
+  ["create your wallet", "npx kleidi init"],
 ]) {
   const row = document.createElement("li");
   const words = document.createElement("div");
