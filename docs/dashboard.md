@@ -52,7 +52,7 @@ Choose a wallet password and click **Create my wallet**. There is nothing to ins
 - **Watching needs only your login.** To pay or change something, unlock the wallet with its password. It locks again when you close the page, or after 30 minutes without use.
 - Purchases online work with public `https` addresses.
 
-Open **Payments** to pay an address or buy from an API. The same payment is written as a command, as code, and as a message for an AI agent.
+Open **Pay** to pay an address or buy from an API. The same payment is written as a command, as code, and as a message for an AI agent.
 
 ### Use your online wallet on a computer
 

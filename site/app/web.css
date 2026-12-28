@@ -117,5 +117,5 @@ main div[aria-live]:has(>.result){margin-bottom:28px}
 .narrow h2{margin-bottom:20px}.narrow .steps+h2{margin-top:56px}
 .steps h4{margin:22px 0 6px;font-size:15px}.steps .new{max-width:560px}
 .steps>li>.code+.code{margin-top:4px}
-@media(max-width:640px){#tabs{overflow-x:auto;scrollbar-width:none}#tabs a{padding:0 6px;font-size:13px}}
+@media(max-width:640px){#tabs{overflow-x:auto;scrollbar-width:none}#tabs a{padding:0 4px;font-size:12.5px}}
 .narrow .steps>li{counter-increment:s}.narrow .steps>li>h3::before{content:counter(s) ". ";color:var(--brass);font-family:var(--mono)}

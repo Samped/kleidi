@@ -74,7 +74,7 @@ export function guides({ to, symbol, own, links }) {
     "Buy with x402": [
       step("Approve the seller", p("Your vault only pays addresses you approved. Add the seller’s address in ", h("a", { href: links.controls }, "Controls"), ". If you don’t know it, try to buy: the error names it, and nothing is paid."),
         p(`This wallet pays in ${units}, so the seller must accept ${units}.${symbol === "XLM" ? " Many x402 sellers only take USDC." : ""}`)),
-      step("Buy from this page", p(h("a", { href: links.payments }, "Open Payments"), " and choose Buy from an API. The reply is kept with the receipt.")),
+      step("Buy from this page", p(h("a", { href: links.pay }, "Open Pay"), " and choose Buy from an API. The reply is kept with the receipt.")),
       step("Buy from the terminal", box(buy.Terminal)),
       step("Buy from your code", box(buy["Node.js"])),
       step("Let Claude buy", p("List the sites it may buy from in .mcp.json, then restart Claude Code. Without the list it cannot buy from any site."), box([".mcp.json", mcp({ KLEIDI_FETCH_ORIGINS: "https://api.example.com" })]), box(["Message to Claude", buy["AI agent"][1]], true)),

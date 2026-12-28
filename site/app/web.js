@@ -636,7 +636,7 @@ function showAccount() {
 
 // ---------- pages ----------
 
-const VIEWS = { wallet: ["Wallet", walletView], payments: ["Payments", paymentsView], keys: ["Keys", keysView], integrate: ["Integrate", integrateView], controls: ["Controls", rulesView] };
+const VIEWS = { wallet: ["Wallet", walletView], payments: ["Payments", paymentsView], pay: ["Pay", payView], keys: ["Keys", keysView], integrate: ["Integrate", integrateView], controls: ["Controls", rulesView] };
 const link = (view) => `#${vault.address}/${view}`;
 
 function row(item) {
@@ -681,17 +681,20 @@ function paymentsView() {
   const all = newest();
   const out = all.filter((item) => item.out);
   const sum = (items) => amount(items.reduce((total, item) => total + BigInt(item.amount), 0n));
-  const history = h("section", { class: account.user() ? "band flush" : "band" }, h("div", { class: "wrap" },
-    h("div", { class: "head" }, h(account.user() ? "h2" : "h1", {}, account.user() ? "Payments so far" : "Payments"), h("p", { class: "soft" }, "Open one to see its receipt.")),
+  return page("Payments", "Open any payment to see its receipt.",
     h("dl", { class: "stats" }, [["Paid out", sum(out)], ["Payments", String(out.length)], ["Added", sum(all.filter((item) => !item.out))]].map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
     list(all, "No payments in the last week."),
     !complete && all.length > 0 && h("p", { class: "note" }, "Still looking for older payments…"),
     h("p", { class: "note" }, "Stellar’s public server keeps about a week of payments. This browser remembers the ones it has seen, until you log out. For older ones, ",
-      h("a", { href: `https://stellar.expert/explorer/testnet/contract/${vault.address}`, rel: "noreferrer" }, "see the vault on stellar.expert"), ".")));
-  if (!account.user()) return [history];
+      h("a", { href: `https://stellar.expert/explorer/testnet/contract/${vault.address}`, rel: "noreferrer" }, "see the vault on stellar.expert"), "."));
+}
+
+function payView() {
+  // Someone who only has a link to the vault cannot pay from it.
+  if (!account.user()) return page("Pay", null, h("p", {}, h("a", { href: "#" }, "Log in"), " to pay from your own wallet."));
   forms.pay ??= payForm();
   forms.pay.update();
-  return [forms.pay.el, history];
+  return [forms.pay.el];
 }
 
 function keysView() {
@@ -929,7 +932,7 @@ function payForm() {
   form.addEventListener("input", draw);
   let approved;
   const el = h("section", { class: "band" }, h("div", { class: "wrap" },
-    h("div", { class: "intro" }, h("h1", {}, "Payments"), h("p", { class: "soft" }, "Pay from here, or copy the code and pay from your own program. Each payment is signed with a new key, and the vault checks every rule first.")),
+    h("div", { class: "intro" }, h("h1", {}, "Pay"), h("p", { class: "soft" }, "Pay from here, or copy the code and pay from your own program. Each payment is signed with a new key, and the vault checks every rule first.")),
     h("div", { class: "work" }, h("div", {}, kind.el, form),
       h("div", {}, result, shape.el, sample, h("p", { class: "note" }, "To run the code, your computer needs this wallet. ", h("a", { href: `#${address}/integrate` }, "Set it up in Integrate"), ".")))));
   kind.choose("Pay an address");
@@ -1006,7 +1009,7 @@ function integrate() {
       item("Use the folder that has this wallet", soft("Its keys are on your computer, in the folder where you made it. Open a terminal there and install the packages."), codeBox("Terminal", "npm install kleidi @kleidi/sdk @kleidi/mcp\nnpx kleidi start\n")));
 
   const steps = h("ol", { class: "steps" });
-  const all = guides({ to: vault.recipients[0] ?? "G...", symbol, own, links: { controls: `#${address}/controls`, payments: `#${address}/payments` } });
+  const all = guides({ to: vault.recipients[0] ?? "G...", symbol, own, links: { controls: `#${address}/controls`, pay: `#${address}/pay` } });
   const kinds = tabs(Object.keys(all), (name) => steps.replaceChildren(...all[name]));
   kinds.choose("Claude");
   setCommand(1);
@@ -1067,19 +1070,20 @@ function receiptView(hash) {
       h("div", { class: "sum" }, h("div", {}, h("h1", {}, item.out ? "Paid" : "Received"), h("p", {}, amount(item.amount))), proof?.keyHash && keySvg(proof.keyHash, "The one-time key that signed this payment")),
       facts([
         own && ["Request ID", h("span", { class: "mono" }, own.requestId)],
-        own?.url && ["Bought from", h("span", { class: "mono" }, own.url)],
+        (own?.url || got) && ["Bought from", h("span", { class: "mono" }, own.url ?? got.url)],
         ["Date", new Date(item.at).toLocaleString(undefined, { dateStyle: "long", timeStyle: "medium" })],
         ["To", ...address(item.to)],
         ["From", ...address(item.from)],
-        proof?.keyHash && ["Signed with", `${number ? `Key ${number}, lane` : "Lane"} ${proof.lane}. Now retired.`, h("br"), h("span", { class: "mono" }, proof.keyHash)],
-        proof?.keyHash && ["Next key", h("span", { class: "mono" }, proof.nextKeyHash)],
+        proof?.keyHash && ["Signed with", `${number ? `Key ${number}, lane` : "Lane"} ${proof.lane}. Now retired.`],
+        proof?.keyHash && ["Key fingerprint", h("span", { class: "mono" }, proof.keyHash)],
+        proof?.keyHash && ["Next key fingerprint", h("span", { class: "mono" }, proof.nextKeyHash), h("br"), h("span", { class: "soft" }, "Fingerprints are safe to share. They are not private keys.")],
         proof && ["Network fee", `${(Number(proof.fee) / 1e7).toFixed(7).replace(/0+$/, "").replace(/\.$/, "")} XLM, paid by `, ...address(proof.payer)],
         ["Transaction", h("span", { class: "mono" }, item.hash), copyButton("Copy", item.hash, "Transaction")],
         ["Ledger", item.ledger.toLocaleString()],
         ["Network", "Stellar testnet. Test money only."],
         ["Proof", h("a", { href: `https://stellar.expert/explorer/testnet/tx/${item.hash}`, rel: "noreferrer" }, "See this payment on stellar.expert")],
       ])),
-    own?.url && online.has(vault.address) && deliveryView(own, got),
+    (own?.url || got) && online.has(vault.address) && deliveryView(own, got),
     item.out && !own && account.user() && h("p", { class: "note" }, `Your own name for the payment, the request ID, is not on Stellar. It shows here when your ${online.has(vault.address) ? "wallet is unlocked" : "computer is connected"}.`)))];
 }
 
@@ -1110,8 +1114,6 @@ function render() {
   if (!vault) return;
   const [address, view = "wallet", detail] = location.hash.slice(1).split("/");
   if (address !== vault.address) return;
-  // Paying was a page of its own before.
-  if (view === "pay") return location.replace(link("payments"));
   const known = Object.hasOwn(VIEWS, view) ? view : "wallet";
   const receipt = view === "receipt" && /^[0-9a-f]{64}$/.test(detail ?? "");
   const current = receipt ? "payments" : known;
