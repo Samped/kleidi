@@ -2,7 +2,6 @@
 .account select{background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:var(--round);min-height:36px;padding:0 8px;font:13px var(--mono);max-width:170px}
 .card{max-width:460px;display:grid;gap:18px;padding-block:clamp(16px,6vh,72px)}
 .card form{gap:16px}.card form>.btn{justify-self:start;min-height:44px;padding:0 22px}
-.code-input{font-size:22px;letter-spacing:.2em}
 .test{border:1px dashed var(--edge);border-radius:var(--round);padding:10px 14px;font-size:14.5px}.test:empty{display:none}
 .mine li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
 .mine li:last-child{border-bottom:1px solid var(--line)}.mine input{width:180px;min-height:40px;font-size:15px}
@@ -73,3 +72,46 @@ li:last-child>a.pay{border-bottom:1px solid var(--line)}
 .card .note a{color:var(--link)}
 .help form{margin-top:18px}
 main div[aria-live]:has(>.result){margin-bottom:28px}
+
+/* The way in: login, code, new wallet */
+.gate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);min-height:calc(100dvh - 57px)}
+.side-form{display:grid;align-items:center;justify-items:center;padding:48px var(--gutter)}
+.pane{width:100%;max-width:400px;animation:arrive .35s cubic-bezier(.2,.7,.2,1)}
+@keyframes arrive{from{opacity:0;transform:translateY(10px)}}
+.pane h1{font-size:clamp(32px,3.2vw,42px);line-height:1.08}
+.pane h1+p{margin-top:14px;font-size:16.5px}.pane h1+p b{color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.pane .soft+.soft{margin-top:12px}
+.pane form{display:grid;gap:18px;margin-top:32px}
+.pane label{gap:8px}
+.pane label input{min-height:54px;padding:0 16px;font:17px "Geist",system-ui,sans-serif;border-radius:10px;transition:border-color .15s}
+.pane label input::placeholder{color:#7d838f}
+.pane label input:hover{border-color:#6b7280}
+.pane .btn{min-height:54px;width:100%;border-radius:10px;font-size:15.5px;justify-self:stretch;transition:background .15s,border-color .15s}
+.pane .stack{display:grid;gap:12px;margin-top:32px}
+.pane .warn:empty,.pane form .soft:empty{display:none}
+.pane .test{margin-top:20px}
+.pane .note{margin-top:28px}
+.under{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;margin-top:-6px}.under .quiet{padding-inline:0}
+.slots{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+.slots.many{gap:6px}
+.slots input{position:absolute;inset:0;z-index:1;width:100%;height:100%;padding:0;border:0;background:none;color:transparent;caret-color:transparent;outline:0;cursor:text;font-size:16px}
+.slots input::selection{background:none}
+.slots span{display:grid;place-items:center;height:68px;border:1px solid var(--edge);border-radius:10px;background:var(--field);font:500 30px var(--mono);transition:border-color .15s,background .15s}
+.slots.many span{height:60px;font-size:25px}
+.slots .full{border-color:var(--brass);background:#1f1b0d}
+.slots input:focus~.next{border-color:var(--brass);box-shadow:0 0 0 3px #ffcf3333}
+.slots input:focus~.next:empty::after{content:"";width:2px;height:28px;background:var(--brass);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.slots.wrong{animation:refuse .35s}.slots.wrong span{border-color:var(--bad)}
+@keyframes refuse{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+.show{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:32px;padding:clamp(28px,4vw,56px);background:var(--brass);color:#171200}
+.show>p:first-child{font-size:clamp(24px,2.6vw,36px);line-height:1.12;font-weight:600;letter-spacing:-.03em;max-width:12ch}
+.show svg{display:block;width:135%;max-width:none;overflow:visible}
+.show .k-body{fill:#171200}.show .k-cast{fill:#e0ae12}.show .k-shade{fill:#000}.show .k-light{fill:#4a3d10}
+.show .print{font:13px/1.6 var(--mono);overflow-wrap:anywhere;max-width:36ch}
+@media(max-width:900px){
+  .gate{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .show{order:-1;padding:22px var(--gutter)}.show>p{display:none}.show svg{width:115%}
+  .side-form{align-items:start;padding-block:36px 48px}
+}
+@media(max-width:400px){.slots{gap:7px}.slots span{height:58px;font-size:26px}.slots.many{gap:4px}.slots.many span{height:50px;font-size:20px;border-radius:7px}}

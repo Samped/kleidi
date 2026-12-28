@@ -252,6 +252,66 @@ function ask(address, action, body, say) {
 
 const box = (...children) => h("section", { class: "band" }, h("div", { class: "wrap card" }, children));
 
+/** The way in: a form on one side, and a key that stays on screen from the email to the wallet. */
+let gateKey;
+function gate(name, ...children) {
+  const pane = h("div", { class: "pane" }, children);
+  const open = main.querySelector(".gate");
+  main.dataset.vault = "";
+  if (open) {
+    open.dataset.step = name;
+    return open.querySelector(".pane").replaceWith(pane);
+  }
+  const print = h("p", { class: "print" });
+  const art = keySvg(randomHash());
+  gateKey = { cut(hash) { art.cut(hash); print.textContent = hash; } };
+  const mine = h("section", { class: "gate", "data-step": name }, h("div", { class: "side-form" }, pane),
+    h("div", { class: "show", "aria-hidden": "true" }, h("p", {}, "Every payment gets a new key."), art, print));
+  main.replaceChildren(mine);
+  gateKey.cut(randomHash());
+  // A new key every few seconds, except while a code is cutting it.
+  const turn = setInterval(() => {
+    if (!mine.isConnected) return clearInterval(turn);
+    if (!document.hidden && !mine.querySelector(".slots.has")) gateKey.cut(randomHash());
+  }, 3200);
+}
+const randomHash = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/** One real input under a row of boxes, so typing, pasting and filling in from a message all work. */
+function codeBoxes(onChange) {
+  const input = h("input", { id: "code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "24", "aria-label": "Code from the email", spellcheck: "false" });
+  const row = h("div", { class: "slots" }, input);
+  const base = randomHash();
+  const draw = () => {
+    const value = input.value;
+    // Codes have 6 to 10 digits, depending on how the login service is set up.
+    const count = Math.max(6, value.length);
+    row.classList.toggle("has", value.length > 0);
+    row.classList.toggle("many", count > 6);
+    row.replaceChildren(input, ...Array.from({ length: count }, (_, i) =>
+      h("span", { class: `${value[i] ? "full" : ""}${i === Math.min(value.length, count - 1) ? " next" : ""}`, "aria-hidden": "true" }, value[i] ?? "")));
+  };
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 10);
+    row.classList.remove("wrong");
+    draw();
+    input.focus();
+    if (input.value) {
+      // Each digit cuts a few more teeth.
+      let seed = 7;
+      gateKey?.cut([...base].map((char, i) => {
+        seed = (seed * 31 + Number(input.value[i % input.value.length]) * 17 + i) % 251;
+        return i / 4 < input.value.length ? (seed % 16).toString(16) : char;
+      }).join(""));
+    }
+    onChange();
+  });
+  // Typing always adds at the end, where the marked box is.
+  for (const name of ["focus", "click"]) input.addEventListener(name, () => input.setSelectionRange(input.value.length, input.value.length));
+  draw();
+  return { input, el: row, clear() { input.value = ""; draw(); row.classList.add("wrong"); input.focus(); } };
+}
+
 function message(title, text, ...actions) {
   main.dataset.vault = "";
   main.replaceChildren(box(h("h1", {}, title), h("p", { class: "soft" }, text), h("div", { class: "row" }, actions)));
@@ -265,9 +325,9 @@ function showLogin() {
   const email = field("Email", null, { id: "email", type: "email", autocomplete: "email", inputmode: "email", placeholder: "you@example.com", required: true });
   const problem = h("p", { class: "warn", role: "alert" });
   const next = h("button", { class: "btn main" }, "Send me a code");
-  main.replaceChildren(box(
+  gate("email",
     h("h1", {}, "Log in to Kleidi"),
-    h("p", { class: "soft" }, "Enter your email and we’ll send you a code. If you’re new, this also makes your account."),
+    h("p", { class: "soft" }, "We’ll email you a code. New here? This makes your account too."),
     h("form", { novalidate: true, onsubmit: (event) => {
       event.preventDefault();
       const address = email.input.value.trim();
@@ -277,16 +337,16 @@ function showLogin() {
         return email.input.focus();
       }
       busy(next, "Sending", async () => showCode(address, await account.sendCode(address)), (err) => { problem.textContent = err.message; });
-    } }, email.el, problem, next)));
+    } }, email.el, problem, next));
   email.input.focus();
 }
 
 function showCode(address, sent) {
-  const code = field("Code", null, { id: "code", class: "code-input", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "10" });
   const problem = h("p", { class: "warn", role: "alert" });
+  const code = codeBoxes(() => { problem.textContent = ""; });
   const enter = h("button", { class: "btn main" }, "Log in");
   const test = h("p", { class: "test" });
-  const showTest = (data) => { test.textContent = account.testing ? `Test login on this computer. No email is sent. Your code is ${data.test_code}` : ""; };
+  const showTest = (data) => { test.textContent = account.testing ? `Test login, no email is sent. Your code is ${data.test_code}` : ""; };
   showTest(sent);
   const again = h("button", { type: "button", class: "quiet", disabled: true, onclick: () => busy(again, "Sending", async () => {
     showTest(await account.sendCode(address));
@@ -307,9 +367,9 @@ function showCode(address, sent) {
     };
     tick();
   }
-  main.replaceChildren(box(
-    h("h1", {}, "Check your email"),
-    h("p", { class: "soft" }, "We sent a code to ", h("b", {}, address), ". It may be in your spam folder."),
+  gate("code",
+    h("h1", {}, "Enter your code"),
+    h("p", { class: "soft" }, "We sent it to ", h("b", {}, address), ". Not there? Look in your spam folder."),
     test,
     h("form", { novalidate: true, onsubmit: (event) => {
       event.preventDefault();
@@ -322,8 +382,11 @@ function showCode(address, sent) {
       busy(enter, "Checking", async () => {
         await account.logIn(address, value);
         await go();
-      }, (err) => { problem.textContent = err.message; code.input.select(); });
-    } }, code.el, problem, h("div", { class: "row" }, enter, again, h("button", { type: "button", class: "quiet", onclick: showLogin }, "Use another email")))));
+      }, (err) => {
+        problem.textContent = err.message;
+        if (err.code === "BAD_CODE") code.clear();
+      });
+    } }, code.el, problem, enter, h("div", { class: "under" }, again, h("button", { type: "button", class: "quiet", onclick: showLogin }, "Use another email"))));
   wait();
   code.input.focus();
 }
@@ -355,7 +418,7 @@ function showCreate(why = "") {
   const problem = h("p", { class: "warn", role: "alert" }, why);
   const progress = h("p", { class: "soft", role: "status" });
   const make = h("button", { class: "btn main" }, waiting ? "Finish my wallet" : "Create my wallet");
-  main.replaceChildren(box(
+  gate("create",
     h("h1", {}, waiting ? "Finish your wallet" : "Create your wallet"),
     h("p", { class: "soft" }, waiting
       ? "Your wallet was only half made. Enter its password to carry on."
@@ -377,9 +440,9 @@ function showCreate(why = "") {
         // The next try carries on from here, and needs the same password.
         if (online.unfinished() && !waiting) showCreate(`${err.message} Your progress is saved, so you can carry on.`);
       });
-    } }, waiting ? password.el : password.parts, problem, h("div", { class: "row" }, make, linked.length > 0 && h("a", { class: "btn", href: "#account" }, "Your account")), progress),
+    } }, waiting ? password.el : password.parts, problem, make, progress),
     linked.length > 0 && h("p", { class: "note" }, "You also have: ", linked.map((item, i) => [i > 0 && ", ", h("a", { href: `#${item.address}/wallet` }, item.name || short(item.address))]).flat()),
-    !waiting && !linked.length && h("p", { class: "note" }, "Already have a wallet on your computer? ", h("a", { href: "#link" }, "Link it instead"))));
+    !waiting && !linked.length && h("p", { class: "note" }, "Already have a wallet on your computer? ", h("a", { href: "#link" }, "Link it instead")));
   password.input.focus();
 }
 
@@ -401,11 +464,11 @@ async function showRecovery(address) {
     await saveRecovery(address);
     next.disabled = false;
   }) }, "Download my recovery file");
-  main.replaceChildren(box(
+  gate("ready",
     h("h1", {}, "Your wallet is ready"),
     h("p", { class: "soft" }, "Save your recovery file now. It opens the wallet if you forget the password. If you lose both, nobody can get the wallet back, not even us."),
     h("p", { class: "soft" }, "Keep it private, and somewhere other than your email."),
-    h("div", { class: "row" }, get, next)));
+    h("div", { class: "stack" }, get, next));
 }
 
 /** Shown where something needs the keys and the online wallet is locked. */
