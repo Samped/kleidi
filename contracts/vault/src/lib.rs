@@ -86,6 +86,9 @@ pub struct LaneState {
     pub budget: i128,
     pub spent: i128,
     pub spent_day: u64,
+    /// The key of the last payment, until it has a record of its own. Always 32 bytes, so a
+    /// payment pays no new rent for it. See `record_used_key`.
+    pub used_key: BytesN<32>,
 }
 
 #[contracttype]
@@ -138,23 +141,46 @@ fn bump(env: &Env) {
         .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
 }
 
-/// Record a used key by its hash. The vault accepts only a lane's current key at its current
-/// step, so a used key is dead with or without this. The record is a second check, which refuses a
-/// recent key as the next one. It is temporary, about an hour on testnet, because permanent
-/// records pay rent that would push a payment above the fee x402 facilitators accept.
-/// The value packs the lane (top byte) with the step.
-fn retire_key(env: &Env, lane_id: u32, lane: &LaneState) {
-    let value = ((lane_id as u64) << 56) | lane.step;
-    env.storage().temporary().set(&lane.key_hash, &value);
+/// No key: a lane's `used_key` when there is nothing left to record.
+fn no_key(env: &Env) -> BytesN<32> {
+    BytesN::from_array(env, &[0; 32])
 }
 
-/// The lane and step a recently retired key was used at.
+/// Record a used key for good, by its hash. The network may archive the record, but it can never
+/// be read as missing: a transaction must restore it first. The value packs the lane (top byte)
+/// with the step.
+fn record_key(env: &Env, lane_id: u32, step: u64, hash: &BytesN<32>) {
+    let value = ((lane_id as u64) << 56) | step;
+    let store = env.storage().persistent();
+    store.set(hash, &value);
+    store.extend_ttl(hash, TTL_THRESHOLD, TTL_EXTEND);
+}
+
+/// Move the key of the lane's last payment from the lane to its own record.
+fn record_last_key(env: &Env, lane_id: u32, lane: &mut LaneState) -> bool {
+    let none = no_key(env);
+    if lane.used_key == none {
+        return false;
+    }
+    record_key(env, lane_id, lane.step - 1, &lane.used_key);
+    lane.used_key = none;
+    true
+}
+
+/// The lane and step an old key was used at, if it was ever used.
 fn old_key(env: &Env, hash: &BytesN<32>) -> Option<(u32, u64)> {
-    let value: u64 = env.storage().temporary().get(hash)?;
+    for lane_id in existing_lane_ids(env).iter() {
+        if let Ok(lane) = get_lane(env, lane_id) {
+            if lane.used_key == *hash {
+                return Some((lane_id, lane.step.saturating_sub(1)));
+            }
+        }
+    }
+    let value: u64 = env.storage().persistent().get(hash)?;
     Some(((value >> 56) as u32, value & 0x00ff_ffff_ffff_ffff))
 }
 
-/// The step a recently retired key was used at, if this lane used it.
+/// The step an old key was used at, if this lane ever used it.
 fn old_key_step(env: &Env, lane_id: u32, hash: &BytesN<32>) -> Option<u64> {
     old_key(env, hash).and_then(|(lane, step)| (lane == lane_id).then_some(step))
 }
@@ -182,10 +208,11 @@ fn install_recovery_keys(env: &Env, hashes: &Vec<BytesN<32>>) -> Result<(), Erro
     for (idx, lane_id) in lane_ids.iter().enumerate() {
         let new_hash = hashes.get(idx as u32).ok_or(Error::BadLane)?;
         let mut lane = get_lane(env, lane_id)?;
-        if known_key(env, &lane, &new_hash) {
+        if known_key(env, &new_hash) {
             return Err(Error::BadNextKey);
         }
-        retire_key(env, lane_id, &lane);
+        record_last_key(env, lane_id, &mut lane);
+        record_key(env, lane_id, lane.step, &lane.key_hash);
         lane.key_hash = new_hash;
         lane.step += 1;
         put_lane(env, lane_id, &lane);
@@ -352,8 +379,13 @@ fn verify_guardian_set(
     Ok(())
 }
 
-fn known_key(env: &Env, lane: &LaneState, hash: &BytesN<32>) -> bool {
-    lane.key_hash == *hash || old_key(env, hash).is_some()
+/// Whether any lane uses this key now or ever did. Every way to install a key asks this first, so
+/// a used key can never work again, on any lane.
+fn known_key(env: &Env, hash: &BytesN<32>) -> bool {
+    let current = existing_lane_ids(env)
+        .iter()
+        .any(|lane_id| get_lane(env, lane_id).is_ok_and(|lane| lane.key_hash == *hash));
+    current || old_key(env, hash).is_some()
 }
 
 fn contract_context(context: &Context) -> Result<soroban_sdk::auth::ContractContext, Error> {
@@ -489,6 +521,7 @@ impl Vault {
                 budget: daily_limit,
                 spent: 0,
                 spent_day: env.ledger().timestamp() / 86_400,
+                used_key: no_key(&env),
             },
         );
         env.storage()
@@ -526,6 +559,9 @@ impl Vault {
         extra.extend_from_array(&budget.to_be_bytes());
         let message = owner_message(&env, &env.current_contract_address(), b"kleidi-lane", nonce, Some(&extra));
         verify_mldsa(&env, &owner_public_key, &message, &owner_sig);
+        if known_key(&env, &key_hash) {
+            return Err(Error::BadNextKey);
+        }
         put_lane(
             &env,
             lane_id,
@@ -535,6 +571,7 @@ impl Vault {
                 budget,
                 spent: 0,
                 spent_day: env.ledger().timestamp() / 86_400,
+                used_key: no_key(&env),
             },
         );
         let count: u32 = env.storage().instance().get(&DataKey::LaneCount).unwrap();
@@ -867,6 +904,18 @@ impl Vault {
         }
     }
 
+    /// Give the key of a lane's last payment its permanent record now. The next payment does this
+    /// itself if nobody has, but the record's rent would push it above the fee that x402
+    /// facilitators accept. Anyone may call this, because it only makes a used key's record final.
+    pub fn record_used_key(env: Env, lane_id: u32) -> Result<bool, Error> {
+        let mut lane = get_lane(&env, lane_id)?;
+        let recorded = record_last_key(&env, lane_id, &mut lane);
+        if recorded {
+            put_lane(&env, lane_id, &lane);
+        }
+        Ok(recorded)
+    }
+
     pub fn lane(env: Env, lane_id: u32) -> Result<LaneState, Error> {
         get_lane(&env, lane_id)
     }
@@ -986,11 +1035,12 @@ impl CustomAccountInterface for Vault {
         );
         verify_mldsa(&env, &signature.public_key, &message, &signature.sig);
 
-        if known_key(&env, &lane, &signature.next_key_hash) {
+        if known_key(&env, &signature.next_key_hash) {
             return Err(Error::BadNextKey);
         }
 
-        retire_key(&env, signature.lane_id, &lane);
+        record_last_key(&env, signature.lane_id, &mut lane);
+        lane.used_key = lane.key_hash.clone();
         lane.key_hash = signature.next_key_hash;
         lane.step += 1;
         lane.spent += amount;

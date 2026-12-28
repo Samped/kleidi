@@ -31,7 +31,7 @@ agent / framework
 Our name for changing the key after every payment, after the machine whose rotors moved with every letter typed.
 
 1. The current ML-DSA-65 key signs the payment together with the hash of the next key.
-2. The vault checks the signature, and makes the next key's hash the only one it accepts on that lane. It also keeps the used key's hash for about an hour, and refuses to install that key again.
+2. The vault checks the signature, and makes the next key's hash the only one it accepts on that lane. It keeps the used key's hash for good, and refuses every attempt to install that key again: by a payment, a new lane, or a recovery.
 3. A used key is refused from then on.
 
 Only the idea of constant change comes from Enigma. The cryptography has nothing in common with it. Every key comes from the signer's master seed, so the principle protects against a stolen payment key, not a stolen seed. See [Recovery](#recovery).
@@ -62,7 +62,7 @@ The seller also offers x402. There the buyer's payment goes to a facilitator, wh
 - A transaction used that payment's one-time key: confirmed.
 - The signature expired and the lane's step did not move: never paid.
 
-Facilitators cap the network fee at 50,000 stroops by default. Storage rent is the largest part of ours, and its price changes with the size of the whole network. So the vault packs its hourly spending into 500 bytes, and keeps the hash of a used key only in temporary storage. That brings a payment to about 33,600 stroops. The SDK also renews the vault's storage in a separate transaction when less than two days are left, because a payment that did it would exceed the cap.
+Facilitators cap the network fee at 50,000 stroops by default. Storage rent is the largest part of ours, and its price changes with the size of the whole network. So the vault packs its hourly spending into 500 bytes, and holds the hash of the last used key in the lane itself. The next payment on the lane moves it to a permanent record of its own. Before an x402 payment, the SDK has that done in a separate transaction (`record_used_key`), so the payment itself stays below the cap. The SDK also renews the vault's storage in a separate transaction when less than two days are left, because a payment that did it would exceed the cap.
 
 ## Busy RPC servers
 

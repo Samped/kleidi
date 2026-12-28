@@ -601,6 +601,7 @@ export class Kleidi {
       // Ledgers take about 5 seconds. Facilitators refuse a signature that outlives the offer.
       const ledgers = Math.floor(payment.timeoutSeconds / 6);
       await this.renewStorage(this.feePayerFor(laneId));
+      await this.recordUsedKey(laneId);
       const { tx } = await this.authorize(
         this.transferCall(to, amount),
         laneId,
@@ -641,21 +642,36 @@ export class Kleidi {
     const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: executable.wasmHash }));
     const found = [entries[0]!, ...(await this.server.getLedgerEntries(code)).entries];
     if (found.every((entry) => (entry.liveUntilLedgerSeq ?? 0) - latestLedger > below)) return;
-    const tx = await this.server.prepareTransaction(
-      new TransactionBuilder(await this.feeAccount(feePayer), {
-        fee: BASE_FEE,
-        networkPassphrase: this.passphrase,
-      })
-        .addOperation(Operation.extendFootprintTtl({ extendTo: RENEW_TO_LEDGERS }))
-        .setSorobanData(new SorobanDataBuilder().setReadOnly([instance, code]).build())
-        .setTimeout(TX_TIMEOUT_SECONDS)
-        .build(),
+    await this.maintain(feePayer, "renew the vault's storage", Operation.extendFootprintTtl({ extendTo: RENEW_TO_LEDGERS }), new SorobanDataBuilder().setReadOnly([instance, code]).build());
+  }
+
+  /**
+   * Give the lane's last used key its permanent record. An ordinary payment does this itself, but
+   * its rent would push an x402 payment above the fee that facilitators accept.
+   */
+  private async recordUsedKey(laneId: number) {
+    const { used_key: used } = await this.lane(laneId);
+    // Vaults made before this exists do not have the field.
+    if (!used || !Buffer.from(used).some((byte) => byte !== 0)) return;
+    await this.maintain(
+      this.feePayerFor(laneId),
+      "record the last used key",
+      Operation.invokeContractFunction({ contract: this.cfg.vaultAddress, function: "record_used_key", args: [nativeToScVal(laneId, { type: "u32" })] }),
     );
+  }
+
+  /** Send a transaction that keeps the vault in order. It moves no money. */
+  private async maintain(feePayer: Keypair, what: string, operation: xdr.Operation, footprint?: xdr.SorobanTransactionData) {
+    const draft = new TransactionBuilder(await this.feeAccount(feePayer), { fee: BASE_FEE, networkPassphrase: this.passphrase })
+      .addOperation(operation)
+      .setTimeout(TX_TIMEOUT_SECONDS);
+    if (footprint) draft.setSorobanData(footprint);
+    const tx = await this.server.prepareTransaction(draft.build());
     tx.sign(feePayer);
     const sent = await this.server.sendTransaction(tx);
     const done = sent.status === "PENDING" ? await this.server.pollTransaction(sent.hash) : null;
     if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-      throw new KleidiError("UNKNOWN", `could not renew the vault's storage: ${done?.status ?? sent.status}`);
+      throw new KleidiError("UNKNOWN", `could not ${what}: ${done?.status ?? sent.status}`);
     }
   }
 

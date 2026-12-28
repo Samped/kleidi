@@ -35,8 +35,8 @@
 - The demo requires POST and a loopback demo token. The passport helper pays only a caller-pinned recipient, amount, and network.
 - Recovery cannot overwrite an in-flight proposal. A freeze during the recovery delay survives execute. The owner can unfreeze.
 - Lane spend resets each UTC day.
-- The vault accepts only a lane's current key at its current step, so a used key cannot sign again. It also keeps the hash of each used key for about an hour and refuses it as a next key. After that, only the signer, which derives a new key for every step, prevents an old key from being installed again. Keeping the hashes forever cost more than x402 facilitators accept.
-- Pool leaves and nullifiers can be archived after about a week without use. Stellar restores an archived entry before a transaction can read it, so a nullifier never looks unused.
+- A used payment key can never work again in its vault. The vault accepts only a lane's current key at its current step. Every way to install a key (a payment, a new lane, or a recovery) refuses one that any lane uses now or ever used. The record of the last used key sits in the lane until it gets a permanent entry of its own, so there is no moment without it.
+- Records of used keys, pool leaves, and nullifiers can be archived after about a week without use. Stellar restores an archived entry before a transaction can read it, so a used key or nullifier never looks unused.
 - The vault rejects a bare transfer to the pool. Pool deposits must include the commitment.
 - Pool withdraw nullifiers identify the note. Recipient and amount stay bound in the proof.
 - Passport proofs are verified on chain. The contract consumes the nullifier. Local consume stays exclusive so two concurrent verifies cannot both accept the same proof.

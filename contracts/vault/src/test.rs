@@ -854,7 +854,7 @@ fn payment_cost_does_not_grow_with_history() {
                     hash[..8].copy_from_slice(&step.to_be_bytes());
                     lane.key_hash = BytesN::from_array(&s.env, &hash);
                     lane.step = step;
-                    retire_key(&s.env, 0, &lane);
+                    record_key(&s.env, 0, lane.step, &lane.key_hash);
                 }
             });
         }
@@ -903,18 +903,85 @@ fn spending_window_covers_a_day_and_survives_packing() {
     assert_eq!(spent(), 0);
 }
 
+/// Pay once on a lane and move it to the next key.
+fn pay_with(s: &Setup, key: &ExpandedSigningKey<MlDsa65>, next: &ExpandedSigningKey<MlDsa65>, lane: u32, step: u64) -> Result<(), Result<Error, soroban_sdk::InvokeError>> {
+    let sig = make_payment_sig(s, key, next, &BytesN::random(&s.env), &s.recipient, 1, lane, step);
+    check(s, sig, vec![&s.env, transfer_context(s, &s.recipient, 1)])
+}
+
+fn add_lane_with(s: &Setup, lane: u32, key: &ExpandedSigningKey<MlDsa65>, nonce: u64) -> bool {
+    let mut extra = Bytes::new(&s.env);
+    extra.extend_from_array(&lane.to_be_bytes());
+    extra.append(&Bytes::from(pk_hash(&s.env, key)));
+    extra.extend_from_array(&500i128.to_be_bytes());
+    let msg = owner_message(&s.env, &s.vault, b"kleidi-lane", nonce, Some(&extra));
+    s.client
+        .try_add_lane(&lane, &pk_hash(&s.env, key), &500i128, &pk_bytes(&s.env, &s.owner), &sign_bytes(&s.env, &s.owner, &msg))
+        .is_ok()
+}
+
 #[test]
-fn used_keys_remember_their_lane_and_are_refused_everywhere() {
+fn a_used_key_never_works_again() {
     let s = setup();
-    let mut lane = s.client.lane(&0);
-    let used = lane.key_hash.clone();
+    assert!(add_lane_with(&s, 1, &signer(60), 0));
+    pay_with(&s, &s.lane0, &signer(50), 0, 0).unwrap();
+    let used = pk_hash(&s.env, &s.lane0);
+
+    // Right after the payment, after its record is made, after later payments, and years later.
+    for round in 0..4u64 {
+        let step = s.client.lane(&0).step;
+        let current = signer(49 + step as u8);
+        assert!(pay_with(&s, &s.lane0, &signer(90), 0, step).is_err(), "it cannot sign, round {round}");
+        assert_eq!(pay_with(&s, &current, &s.lane0, 0, step), Err(Ok(Error::BadNextKey)), "nor be the next key");
+        assert_eq!(pay_with(&s, &signer(60), &s.lane0, 1, 0), Err(Ok(Error::BadNextKey)), "nor on another lane");
+        assert!(!add_lane_with(&s, 2, &s.lane0, 1), "nor on a new lane");
+        s.env.as_contract(&s.vault, || {
+            assert_eq!(old_key(&s.env, &used), Some((0, 0)));
+            assert!(install_recovery_keys(&s.env, &vec![&s.env, used.clone(), pk_hash(&s.env, &signer(91))]).is_err(), "nor by recovery");
+        });
+        match round {
+            0 => {
+                assert_eq!(s.client.record_used_key(&0), true);
+                assert_eq!(s.client.record_used_key(&0), false);
+            }
+            1 => {
+                pay_with(&s, &current, &signer(50 + step as u8), 0, step).unwrap();
+                pay_with(&s, &signer(50 + step as u8), &signer(51 + step as u8), 0, step + 1).unwrap();
+            }
+            // Long past the life of any storage that nobody renews.
+            _ => s.env.ledger().with_mut(|l| {
+                l.timestamp += 10 * 365 * 86_400;
+                l.sequence_number += 5_000_000;
+            }),
+        }
+    }
+    // The key in between was recorded by the payment after it.
     s.env.as_contract(&s.vault, || {
-        lane.step = 9;
-        retire_key(&s.env, 3, &lane);
-        assert_eq!(old_key_step(&s.env, 3, &used), Some(9));
-        assert_eq!(old_key_step(&s.env, 0, &used), None);
-        lane.key_hash = BytesN::from_array(&s.env, &[1; 32]);
-        assert!(known_key(&s.env, &lane, &used));
-        assert!(!known_key(&s.env, &lane, &BytesN::from_array(&s.env, &[2; 32])));
+        assert_eq!(old_key(&s.env, &pk_hash(&s.env, &signer(50))), Some((0, 1)));
+        assert_eq!(old_key(&s.env, &pk_hash(&s.env, &signer(51))), Some((0, 2)));
+        assert!(!known_key(&s.env, &pk_hash(&s.env, &signer(99))));
+    });
+}
+
+#[test]
+fn two_lanes_never_share_a_key() {
+    let s = setup();
+    assert!(!add_lane_with(&s, 1, &s.lane0, 0));
+    assert!(add_lane_with(&s, 1, &signer(60), 0));
+    assert_eq!(pay_with(&s, &s.lane0, &signer(60), 0, 0), Err(Ok(Error::BadNextKey)));
+    s.env.as_contract(&s.vault, || {
+        let same = pk_hash(&s.env, &signer(61));
+        assert_eq!(install_recovery_keys(&s.env, &vec![&s.env, same.clone(), same]), Err(Error::BadNextKey));
+    });
+}
+
+#[test]
+fn recovery_records_the_last_key_too() {
+    let s = setup();
+    pay_with(&s, &s.lane0, &signer(50), 0, 0).unwrap();
+    s.env.as_contract(&s.vault, || {
+        install_recovery_keys(&s.env, &vec![&s.env, pk_hash(&s.env, &signer(70))]).unwrap();
+        assert_eq!(old_key(&s.env, &pk_hash(&s.env, &s.lane0)), Some((0, 0)));
+        assert_eq!(old_key(&s.env, &pk_hash(&s.env, &signer(50))), Some((0, 1)));
     });
 }

@@ -48,6 +48,7 @@ export class KleidiError extends Error {
 const VAULT_ERRORS: Record<number, KleidiErrorCode> = {
   1: "FROZEN",
   2: "BAD_KEY",
+  8: "BAD_KEY",
   4: "RECIPIENT_NOT_ALLOWED",
   5: "LIMIT_EXCEEDED",
   6: "DAILY_LIMIT_EXCEEDED",
