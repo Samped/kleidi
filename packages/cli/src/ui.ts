@@ -12,6 +12,7 @@ import { Asset } from "@stellar/stellar-sdk";
 import { Kleidi, LocalKleidi, LocalNetwork, xlm } from "@kleidi/sdk";
 import { requirePayment } from "@kleidi/seller";
 import { keysHere, readChange, type Change } from "./owner.ts";
+import { newestFirst, paymentRows, purchaseUrl, type Row } from "./payments.ts";
 import { SITE, addLink, knownLink, linkCount, removeLinks } from "./weblink.ts";
 import { dataDir, projectRoot, readJson, resolveNetwork, tokenAddress } from "@kleidi/shared";
 
@@ -45,20 +46,6 @@ type Chain = {
   spent: string;
   lanes: Lane[];
 };
-/** What the page may know about a payment. Signed entries and purchase challenges are left out. */
-type Row = {
-  requestId: string;
-  to: string;
-  amount: string;
-  status: string;
-  laneId: number;
-  step: number;
-  keyHash?: string;
-  txHash?: string;
-  url?: string;
-  kind: "direct" | "purchase" | "x402" | "pool";
-  at?: number;
-};
 type Backend = {
   mode: "live" | "demo";
   about(): Record<string, unknown>;
@@ -75,19 +62,6 @@ type Backend = {
 
 function secretsPath() {
   return dataDir(projectRoot());
-}
-
-function purchaseUrl(purchase?: string): string | undefined {
-  try {
-    return purchase ? JSON.parse(purchase).url : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Newest first. Payments from before times were recorded stay in the order they were made. */
-function newestFirst(rows: Row[]) {
-  return rows.reverse().sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
 function liveBackend(): Backend {
@@ -136,27 +110,7 @@ function liveBackend(): Backend {
       }
     },
     payments() {
-      const records = Object.values(readJson<Record<string, any>>(join(secrets, "signer", "records.json"), {}));
-      // Each payment names the key that follows it, which is how the key it used is known.
-      const keys = new Map(records.map((rec) => [`${rec.laneId}:${rec.step + 1}`, rec.nextKeyHash]));
-      return newestFirst(
-        records.map((rec) => {
-          const url = purchaseUrl(rec.purchase);
-          return {
-            requestId: rec.requestId,
-            to: rec.to,
-            amount: rec.amount,
-            status: rec.status,
-            laneId: rec.laneId,
-            step: rec.step,
-            keyHash: keys.get(`${rec.laneId}:${rec.step}`),
-            txHash: rec.txHash,
-            url,
-            kind: rec.commitmentHex ? "pool" : rec.handedOver ? "x402" : url ? "purchase" : "direct",
-            at: rec.confirmedAt ?? rec.createdAt,
-          };
-        }),
-      );
+      return paymentRows(readJson(join(secrets, "signer", "records.json"), {}));
     },
     async chain() {
       const current = await wallet();

@@ -348,6 +348,31 @@ export class KleidiSigner {
   }
 }
 
+/** What the signer says to one request. The website runs this in the page, without a server. */
+export function answerSigner(signer: KleidiSigner, vault: string, method: string, path: string, body: any): { status: number; body: unknown } {
+  const ok = (value: unknown) => ({ status: 200, body: value });
+  if (method === "GET" && path === "/health") return ok({ ok: true, pid: process.pid, vault });
+  if (method === "GET" && path === "/ready") return ok({ ok: true, pending: signer.pendingAll().length });
+  if (method === "GET" && path === "/pending") return ok({ pending: signer.pending(), pendingAll: signer.pendingAll() });
+  if (method === "GET" && path.startsWith("/receipt/")) {
+    return ok({ receipt: signer.records()[decodeURIComponent(path.slice("/receipt/".length))] ?? null });
+  }
+  if (method === "POST" && path === "/sign-payment") return ok(signer.signPayment(body));
+  if (method === "POST" && path === "/mark") {
+    signer.mark(body.requestId, body.status, body.txHash);
+    return ok({ ok: true });
+  }
+  if (method === "POST" && path === "/save-entry") {
+    signer.saveEntry(body.requestId, body.signedEntryXdr, body.validUntilLedger);
+    return ok({ ok: true });
+  }
+  if (method === "POST" && path === "/public-key") {
+    const keys = signer.derive(body.laneId ?? 0, body.step ?? 0);
+    return ok({ publicKeyHex: Buffer.from(keys.publicKey).toString("hex"), keyHashHex: keyHash(keys.publicKey).toString("hex") });
+  }
+  return { status: 404, body: { error: "not found" } };
+}
+
 export function startSigner(cfg: SignerConfig) {
   const signer = new KleidiSigner(cfg);
   const host = cfg.host ?? "127.0.0.1";
@@ -364,42 +389,9 @@ export function startSigner(cfg: SignerConfig) {
         return json(res, 401, { error: "unauthorized" });
       }
       const url = new URL(req.url ?? "/", `http://${host}`);
-      if (req.method === "GET" && url.pathname === "/health") {
-        return json(res, 200, { ok: true, pid: process.pid, vault: cfg.vaultAddress });
-      }
-      if (req.method === "GET" && url.pathname === "/ready") {
-        return json(res, 200, { ok: true, pending: signer.pendingAll().length });
-      }
-      if (req.method === "GET" && url.pathname === "/pending") {
-        return json(res, 200, { pending: signer.pending(), pendingAll: signer.pendingAll() });
-      }
-      if (req.method === "GET" && url.pathname.startsWith("/receipt/")) {
-        const id = decodeURIComponent(url.pathname.slice("/receipt/".length));
-        return json(res, 200, { receipt: signer.records()[id] ?? null });
-      }
-      if (req.method === "POST" && url.pathname === "/sign-payment") {
-        const body = await readBody(req, maxBody);
-        return json(res, 200, signer.signPayment(body));
-      }
-      if (req.method === "POST" && url.pathname === "/mark") {
-        const body = await readBody(req, maxBody);
-        signer.mark(body.requestId, body.status, body.txHash);
-        return json(res, 200, { ok: true });
-      }
-      if (req.method === "POST" && url.pathname === "/save-entry") {
-        const body = await readBody(req, maxBody);
-        signer.saveEntry(body.requestId, body.signedEntryXdr, body.validUntilLedger);
-        return json(res, 200, { ok: true });
-      }
-      if (req.method === "POST" && url.pathname === "/public-key") {
-        const body = await readBody(req, maxBody);
-        const keys = signer.derive(body.laneId ?? 0, body.step ?? 0);
-        return json(res, 200, {
-          publicKeyHex: Buffer.from(keys.publicKey).toString("hex"),
-          keyHashHex: keyHash(keys.publicKey).toString("hex"),
-        });
-      }
-      return json(res, 404, { error: "not found" });
+      const body = req.method === "POST" ? await readBody(req, maxBody) : {};
+      const answer = answerSigner(signer, cfg.vaultAddress, req.method ?? "GET", url.pathname, body);
+      return json(res, answer.status, answer.body);
     } catch (err: any) {
       log("error", "signer request failed", { requestId, error: err.message, code: err.code });
       return json(res, 400, { error: err.message, code: err.code ?? "SIGNER_ERROR" });
