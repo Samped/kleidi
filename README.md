@@ -21,6 +21,8 @@ A smart contract vault that changes its key after every payment and enforces you
 
 An AI agent that can spend money is a new kind of risk. It can be tricked by a prompt, it can crash halfway through a payment, and the key it uses can leak.
 
+**Who it is for:** developers who build AI agents that pay for APIs, data, or services, and teams that want to limit what those agents can spend.
+
 Kleidi keeps the money in a contract instead of giving the agent a key. The agent asks for a payment. The contract decides.
 
 - **One key, one payment.** Every payment is signed with a one-time post-quantum key (ML-DSA-65, NIST FIPS 204). The contract then retires that key and accepts only the next one. We call this the [Enigma principle](docs/how-it-works.md).
@@ -43,14 +45,37 @@ const payment = await wallet.pay({
 
 ## Contents
 
+- [Verify it on Stellar](#verify-it-on-stellar)
+- [How to run](#how-to-run)
 - [Architecture](#architecture)
 - [Security model](#security-model)
-- [Getting started](#getting-started)
 - [Packages](#packages)
 - [Operations](#operations)
 - [Documentation](#documentation)
 - [Development](#development)
 - [Project status](#project-status)
+
+## Verify it on Stellar
+
+Every wallet has its own vault contract, so there is no single shared contract. This one is a public example on **Stellar testnet**:
+
+| | |
+| --- | --- |
+| Vault contract | [`CABPBFZEXUP7FO2MZWEUQPIKYKA42G5KCR4NGJ7BZRGGZXVPHAJKT4D3`](https://stellar.expert/explorer/testnet/contract/CABPBFZEXUP7FO2MZWEUQPIKYKA42G5KCR4NGJ7BZRGGZXVPHAJKT4D3) |
+| Contract code (SHA-256) | `8f011a5d365bb4ed0be3181b8edf601ba6c45544ad00b35ad6a141782b7066a1`, the same as [`packages/cli/wasm/kleidi_vault.wasm`](packages/cli/wasm/kleidi_vault.wasm) |
+| Token | Testnet XLM, `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC` |
+
+These payments left that vault, each signed with a different one-time key:
+
+| Payment | Transaction |
+| --- | --- |
+| x402 purchase. The seller and facilitator ran only the official x402 packages | [`bc1602b7…4acde0ee3`](https://stellar.expert/explorer/testnet/tx/bc1602b7cfd05e5434471df40254978ebdeafc76e0537a1d2f0550a4acde0ee3) |
+| Direct payment with `kleidi pay` | [`aabb9fbb…0feaca89`](https://stellar.expert/explorer/testnet/tx/aabb9fbb8c88b2a899ce65c20481bb578e27a13ad60cffbe696501a80feaca89) |
+| x402 purchase through the public facilitator at x402.org | [`a96a3a07…82547409`](https://stellar.expert/explorer/testnet/tx/a96a3a07626ceed87458678015f1a74988d1a34f59ba3e1ff43e3b9582547409) |
+
+To see a used key refused, run `npm run steal` in the [steps below](#from-source). A refused payment has no transaction, because the contract rejects it before it is sent.
+
+Stellar resets testnet from time to time, which deletes all contracts. If these links stop working, `npx kleidi init` makes a new vault in about 30 seconds.
 
 ## Architecture
 
@@ -105,9 +130,33 @@ These are design facts to include in your risk assessment.
 
 [SECURITY.md](SECURITY.md) lists every trust boundary.
 
-## Getting started
+## How to run
 
-You need Node.js 22 or newer. Setup deploys a prebuilt contract, so you do not need Rust or the Stellar CLI.
+You need Node.js 22 or newer and an internet connection. Setup deploys a prebuilt contract, so you do not need Rust or the Stellar CLI. **No environment variables, API keys, or real money are needed.** Optional settings are listed in [Configuration](docs/configuration.md#environment-variables).
+
+### Online
+
+Open **https://kleidi.vercel.app**, choose **Get started**, and log in with your email. You can create a testnet wallet, pay, and see receipts in the browser.
+
+### From source
+
+```bash
+git clone https://github.com/Samped/kleidi.git && cd kleidi
+npm install
+
+npm run cli -- ui --demo             # look around with a pretend wallet. Ctrl+C to stop
+
+npm run cli -- init                  # real testnet vault with test money. Prints an address it can pay
+npm run cli -- pay <that address> 0.1
+npm run cli -- lanes                 # the next key has changed
+npm run steal                        # sign with the used key. The vault answers BAD_KEY
+npm run cli -- pay <that address> 50xlm   # over the limit. Refused
+npm run ui                           # your wallet in the browser
+```
+
+To buy from a paid API, run `npm run paid-api` in one terminal and `npm run cli -- fetch http://127.0.0.1:8790/data 0.1` in another. `npm run cli -- stop` stops the signer when you are done.
+
+### From npm
 
 ```bash
 mkdir my-agent && cd my-agent
@@ -179,6 +228,7 @@ Contract work also needs Rust 1.92 or newer with the `wasm32v1-none` target, and
 
 | Command | What it does |
 | --- | --- |
+| `npm run test:quick` | Runs type checks and the JavaScript tests in about 30 seconds. Works in a fresh clone, without Rust |
 | `npm test` | Runs type checks and every offline test. The passport and pool tests need proof files that are not in git, so [build those first](docs/pool-and-passport.md) |
 | `npm run typecheck` | Checks types only |
 | `npm run test:contracts` | Tests the Rust contracts |
@@ -194,7 +244,7 @@ CI runs type checks, contract tests, and the core package tests on every push an
 
 ```bash
 npm run paid-api         # a paid API that needs no keys
-npm run cli -- fetch http://127.0.0.1:8790/data 1000000
+npm run cli -- fetch http://127.0.0.1:8790/data 0.1
 npm run agent            # a scripted agent using the SDK
 npm run agent:mcp        # the same agent through MCP
 
@@ -215,7 +265,10 @@ Kleidi is a **testnet preview**, version 0.1.4.
 | Network | Stellar testnet. Mainnet is blocked in code |
 | Independent security audit | Not done. Required before use with real funds |
 | npm packages | [Published](https://www.npmjs.com/package/kleidi), version 0.1.4 |
-| Private pool and passport | Experimental. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
+| Works today | Vault, one-time keys, limits, freeze, recovery, lanes, SDK, CLI, MCP tools, seller package, x402, local and online dashboards |
+| Uses pretend data | `ui --demo` and `LocalKleidi`, which are for trying things out and for tests. The key animations on the homepage are illustrations |
+| Not yet proven | x402 with USDC, and facilitators other than x402.org and the official package |
+| Private pool and passport | Experimental, and not part of the online app. Their zero-knowledge proofs are not quantum-resistant, and the setup is not a production ceremony |
 
 ## License
 
